@@ -20,7 +20,8 @@
 - New animated HorizonX splash: the mark pulses over the charcoal background
   with a loading spinner, then fades into the Root screen. The launcher icon,
   splash mark and Android 12+ system splash use the redesigned horizon ring.
-- No release is published yet; 1.2.4 remains the last published artifact.
+- Published as the first HorizonX release (tag `1.0`) with the signed release
+  APK attached for sideloading.
 
 ## v1.2.4 — 1.2.3 navigation + 1.35 features (versionCode 26, tag 1.2.4)
 
