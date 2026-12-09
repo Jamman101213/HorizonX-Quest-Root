@@ -457,7 +457,7 @@ class RootSession(
                     adb.shell("getprop ro.build.version.incremental 2>/dev/null").output.trim()
                 }.getOrDefault("")
                 log("INFO", "Device kernel: ${kernelRelease.ifBlank { "?" }} · OS build: ${osBuild.ifBlank { "?" }}")
-                if (osBuild in PATCHED_OS_BUILDS) {
+                if (isPatchedBuild(target.codename, osBuild)) {
                     throw RootFailure(
                         "Unsupported patched firmware detected (${target.device}, build $osBuild, " +
                             "kernel ${kernelRelease.ifBlank { "?" }}). Meta patched CVE-2026-98260 " +
@@ -1346,10 +1346,27 @@ class RootSession(
             "5.10.252-g6deb404545b9",
             "5.10.252-g5f77d6a0d7d3",
         )
-        val PATCHED_OS_BUILDS = setOf(
-            "53145330034700520", // Quest 3 Dec 2026 patched build
-            "4183210022500610",  // Quest 3S Dec 2026 patched build
-        )
+
+        /** First patched build for Quest 3. Builds at or above this are blocked. */
+        const val PATCHED_QUEST3_BUILD = 53145330037100520L
+
+        /** First patched build for Quest 3S. Builds at or above this are blocked. */
+        const val PATCHED_QUEST3S_BUILD = 4183210024500610L
+
+        /**
+         * Build numbers are monotonic per device, so compare against the
+         * device's first patched build instead of an exact list. This also
+         * blocks future updates. The December 3rd build predates the patch
+         * and stays allowed.
+         */
+        fun isPatchedBuild(device: String, osBuild: String): Boolean {
+            val build = osBuild.trim().toLongOrNull() ?: return false
+            return when (device.trim().lowercase(Locale.US)) {
+                "eureka" -> build >= PATCHED_QUEST3_BUILD
+                "panther" -> build >= PATCHED_QUEST3S_BUILD
+                else -> false
+            }
+        }
 
         private val PRE_PLANT_FAILURES = listOf(
             "event id discovery failed",

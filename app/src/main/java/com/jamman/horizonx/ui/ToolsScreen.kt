@@ -1,5 +1,6 @@
 package com.jamman.horizonx.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,8 +12,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.BugReport
@@ -20,12 +22,16 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SdStorage
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Terminal
@@ -46,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,13 +72,29 @@ import com.jamman.horizonx.core.Shell
 import com.jamman.horizonx.data.AppSettings
 import com.jamman.horizonx.mods.ModBackup
 import com.jamman.horizonx.mods.PackageEntry
+import com.jamman.horizonx.root.CompatibilityStatus
+import com.jamman.horizonx.root.KernelCompatibility
+import com.jamman.horizonx.root.RootSession
 import com.jamman.horizonx.update.Updater
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private enum class ToolPage(val label: String, val subtitle: String, val icon: ImageVector) {
+enum class ToolsSection(
+    val label: String,
+    val subtitle: String,
+    val icon: ImageVector,
+) {
+    MAGISK_DOCTOR("Magisk Doctor", "10-point root & Magisk health audit, 1-tap repair, Zygisk", Icons.Rounded.HealthAndSafety),
+    MAGISK_MODULES("Magisk Modules", "Enable, disable, or mark modules for removal", Icons.Rounded.Extension),
+    ROOT_SHELL("Root shell", "Run root or ADB shell commands with 1-tap presets", Icons.Rounded.Terminal),
+    POWER("Power & Magisk controls", "Restart Magisk, soft reboot, and inspect guard.sh", Icons.Rounded.PowerSettingsNew),
+    FRIDA_DOCTOR("Frida Server Doctor", "7-check Frida audit, port 27042, 1-tap repair, target PIDs", Icons.Rounded.BugReport),
+    FRIDA_SERVER("Frida server", "Install, start, stop, and uninstall a user-supplied server", Icons.Rounded.BugReport),
+    MONITOR("Live System Monitor", "Battery, thermals, RAM, uptime, and top processes", Icons.Rounded.Memory),
+    KERNEL("Kernel compatibility", "Supported kernels, patched builds, and safety guidance", Icons.AutoMirrored.Rounded.FactCheck),
     DEVICE("Device information", "Model, build, kernel, RAM and volumes", Icons.Rounded.Devices),
     LOGS("Log viewer", "A real logcat dump with a filter", Icons.Rounded.Terminal),
     PACKAGES("Package inspector", "Manifest, signer, ABIs and sizes", Icons.Rounded.Extension),
@@ -79,10 +102,10 @@ private enum class ToolPage(val label: String, val subtitle: String, val icon: I
     BACKUPS("Backup manager", "Restore or delete local package backups", Icons.Rounded.Archive),
     COMPAT("Compatibility checker", "What this device supports right now", Icons.AutoMirrored.Rounded.FactCheck),
     DIAGNOSTICS("Diagnostic report", "Collect and export a report", Icons.Rounded.BugReport),
-    FRIDA("Frida server", "Authorized debugging service", Icons.Rounded.BugReport),
     UPDATE("Update center", "Release channel and integrity", Icons.Rounded.SystemUpdate),
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ToolsScreen(
     app: RootbeerApp,
@@ -90,110 +113,200 @@ fun ToolsScreen(
     adbState: AdbState,
     rootStateRooted: Boolean,
     updateState: Updater.State,
-    onOpenDoctor: () -> Unit,
-    onOpenModules: () -> Unit,
-    onOpenShell: () -> Unit,
-    onOpenPower: () -> Unit,
+    snackbarHostState: SnackbarHostState,
     onCheckUpdate: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onOpenReleases: () -> Unit,
-    snackbarHostState: SnackbarHostState,
+    focus: ToolsSection? = null,
+    onFocusConsumed: () -> Unit = {},
 ) {
-    var page by remember { mutableStateOf<ToolPage?>(null) }
     val context = LocalContext.current
     var snapshot by remember { mutableStateOf<DeviceSnapshot?>(null) }
     var refreshToken by remember { mutableStateOf(0) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var expanded by rememberSaveable { mutableStateOf<ToolsSection?>(focus) }
+    var scrollTarget by remember { mutableStateOf<ToolsSection?>(null) }
+    val bringIntoView = remember { BringIntoViewRequester() }
 
     LaunchedEffect(refreshToken) {
         snapshot = DeviceInfo.snapshot(context, adb = app.adb)
     }
 
-    val current = page
-    if (current == null) {
-        PageColumn {
+    LaunchedEffect(focus) {
+        if (focus != null) {
+            expanded = focus
+            scrollTarget = focus
+            onFocusConsumed()
+        }
+    }
+
+    LaunchedEffect(scrollTarget) {
+        if (scrollTarget != null) {
+            // Wait for the expanded content to finish its first layout pass.
+            delay(180)
+            runCatching { bringIntoView.bringIntoView() }
+            scrollTarget = null
+        }
+    }
+
+    val visible = ToolsSection.entries.filter { section ->
+        query.isBlank() ||
+            section.label.contains(query, ignoreCase = true) ||
+            section.subtitle.contains(query, ignoreCase = true)
+    }
+
+    PageColumn {
+        BeerCard {
+            CardHeader(
+                title = "Tools",
+                subtitle = "Every utility works on this page. Tap a card to use it inline.",
+                icon = Icons.Rounded.Folder,
+                trailing = {
+                    IconButton(onClick = { refreshToken++ }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh device facts")
+                    }
+                },
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Filter tools") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "${visible.size} of ${ToolsSection.entries.size} tools",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.weight(1f))
+                if (expanded != null) {
+                    TextButton(onClick = { expanded = null }) { Text("Collapse all") }
+                }
+            }
+        }
+        if (visible.isEmpty()) {
             BeerCard {
-                CardHeader(
-                    title = "Tools",
-                    subtitle = "Root utilities, device facts, and diagnostics.",
-                    icon = Icons.Rounded.Folder,
+                EmptyState(
+                    icon = Icons.Rounded.Search,
+                    title = "No tools match",
+                    body = "Clear the filter to see every tool.",
                 )
-                ActionRow(
-                    title = "Magisk Doctor",
-                    subtitle = "10-point live root & Magisk health audit, 1-tap repair, and Zygisk toggle",
-                    icon = Icons.Rounded.HealthAndSafety,
-                    onClick = onOpenDoctor,
-                )
-                ActionRow(
-                    title = "Magisk Modules",
-                    subtitle = "Enable, disable, or mark installed Magisk modules for removal",
-                    icon = Icons.Rounded.Extension,
-                    onClick = onOpenModules,
-                )
-                ActionRow(
-                    title = "Root shell",
-                    subtitle = "Run interactive root or ADB shell commands with 1-tap presets",
-                    icon = Icons.Rounded.Terminal,
-                    onClick = onOpenShell,
-                )
-                ActionRow(
-                    title = "Power & Magisk controls",
-                    subtitle = "Restart Magisk Manager, soft reboot, reboot, and inspect guard.sh",
-                    icon = Icons.Rounded.PowerSettingsNew,
-                    onClick = onOpenPower,
-                )
-                ToolPage.entries.forEach { entry ->
-                    ActionRow(
-                        title = entry.label,
-                        subtitle = entry.subtitle,
-                        icon = entry.icon,
-                        onClick = { page = entry },
+            }
+        }
+        visible.forEach { section ->
+            val open = expanded == section
+            Column(
+                modifier = if (section == scrollTarget) {
+                    Modifier.bringIntoViewRequester(bringIntoView)
+                } else {
+                    Modifier
+                },
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+            BeerCard(
+                onClick = { expanded = if (open) null else section },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = section.icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = section.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = section.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (open) "Collapse" else "Expand",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            Spacer(Modifier.size(16.dp))
-        }
-        return
-    }
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = { page = null }) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to tools")
+            if (open) {
+                when (section) {
+                    ToolsSection.MAGISK_DOCTOR -> MagiskDoctorScreen(
+                        app = app,
+                        adbState = adbState,
+                        onOpenModules = { expanded = ToolsSection.MAGISK_MODULES },
+                        snackbarHostState = snackbarHostState,
+                        embedded = true,
+                    )
+                    ToolsSection.MAGISK_MODULES -> MagiskModulesScreen(
+                        app = app,
+                        adbState = adbState,
+                        snackbarHostState = snackbarHostState,
+                        embedded = true,
+                    )
+                    ToolsSection.ROOT_SHELL -> RootShellScreen(
+                        app = app,
+                        adbState = adbState,
+                        rootAvailable = rootStateRooted,
+                        snackbarHostState = snackbarHostState,
+                        embedded = true,
+                    )
+                    ToolsSection.POWER -> PowerControlsScreen(
+                        app = app,
+                        adbState = adbState,
+                        rootAvailable = rootStateRooted,
+                        snackbarHostState = snackbarHostState,
+                        embedded = true,
+                    )
+                    ToolsSection.FRIDA_DOCTOR -> FridaDoctorScreen(
+                        app = app,
+                        adbState = adbState,
+                        snackbarHostState = snackbarHostState,
+                        embedded = true,
+                    )
+                    ToolsSection.FRIDA_SERVER -> FridaScreen(
+                        app = app,
+                        adbState = adbState,
+                        snackbarHostState = snackbarHostState,
+                        embedded = true,
+                    )
+                    ToolsSection.MONITOR -> SystemMonitorScreen(
+                        app = app,
+                        adbState = adbState,
+                        embedded = true,
+                    )
+                    ToolsSection.KERNEL -> KernelCompatPage(snackbarHostState)
+                    ToolsSection.DEVICE -> DevicePage(snapshot)
+                    ToolsSection.LOGS -> LogPage(snackbarHostState)
+                    ToolsSection.PACKAGES -> PackagePage(app, snackbarHostState)
+                    ToolsSection.STORAGE -> StoragePage(app, snapshot)
+                    ToolsSection.BACKUPS -> BackupPage(app, snackbarHostState)
+                    ToolsSection.COMPAT -> CompatPage(app, snapshot, adbState, rootStateRooted)
+                    ToolsSection.DIAGNOSTICS -> DiagnosticsPage(app, snapshot, settings, adbState, rootStateRooted)
+                    ToolsSection.UPDATE -> UpdatePage(
+                        app = app,
+                        state = updateState,
+                        onCheck = onCheckUpdate,
+                        onDownload = onDownloadUpdate,
+                        onInstall = onInstallUpdate,
+                        onOpenReleases = onOpenReleases,
+                    )
+                }
             }
-            Text(
-                text = current.label,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = { refreshToken++ }) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
             }
         }
-        when (current) {
-            ToolPage.DEVICE -> DevicePage(snapshot)
-            ToolPage.LOGS -> LogPage(snackbarHostState)
-            ToolPage.PACKAGES -> PackagePage(app, snackbarHostState)
-            ToolPage.STORAGE -> StoragePage(app, snapshot)
-            ToolPage.BACKUPS -> BackupPage(app, snackbarHostState)
-            ToolPage.COMPAT -> CompatPage(app, snapshot, adbState, rootStateRooted)
-            ToolPage.DIAGNOSTICS -> DiagnosticsPage(app, snapshot, settings, adbState, rootStateRooted)
-            ToolPage.FRIDA -> FridaScreen(app, adbState, snackbarHostState)
-            ToolPage.UPDATE -> UpdatePage(
-                app = app,
-                state = updateState,
-                onCheck = onCheckUpdate,
-                onDownload = onDownloadUpdate,
-                onInstall = onInstallUpdate,
-                onOpenReleases = onOpenReleases,
-            )
-        }
+        Spacer(Modifier.size(16.dp))
     }
 }
 
@@ -201,7 +314,7 @@ fun ToolsScreen(
 private fun DevicePage(snapshot: DeviceSnapshot?) {
     val device = snapshot
     if (device == null) {
-        PageColumn {
+        ToolColumn(embedded = true) {
             BeerCard {
                 CardHeader("Device information", "Reading this device…")
                 CircularProgressIndicator(
@@ -213,7 +326,7 @@ private fun DevicePage(snapshot: DeviceSnapshot?) {
         }
         return
     }
-    PageColumn {
+    ToolColumn(embedded = true) {
         BeerCard {
             CardHeader("Build", device.fingerprint.ifBlank { "—" })
             KeyValueRow("Manufacturer", device.manufacturer.ifBlank { "—" })
@@ -282,7 +395,7 @@ private fun LogPage(snackbarHostState: SnackbarHostState) {
     val visible = if (filter.isBlank()) lines
     else lines.filter { it.contains(filter, ignoreCase = true) }
 
-    PageColumn {
+    ToolColumn(embedded = true) {
         BeerCard {
             CardHeader(
                 title = "logcat",
@@ -364,7 +477,7 @@ private fun PackagePage(app: RootbeerApp, snackbarHostState: SnackbarHostState) 
             it.packageName.contains(search, ignoreCase = true)
     }
 
-    PageColumn {
+    ToolColumn(embedded = true) {
         BeerCard {
             CardHeader(
                 "Installed packages",
@@ -469,7 +582,7 @@ private fun StoragePage(app: RootbeerApp, snapshot: DeviceSnapshot?) {
     }
     val largest = packages.sortedByDescending { it.apkBytes }.take(10)
 
-    PageColumn {
+    ToolColumn(embedded = true) {
         snapshot?.storage?.forEach { volume ->
             BeerCard {
                 CardHeader(volume.label, volume.path)
@@ -500,7 +613,7 @@ private fun BackupPage(app: RootbeerApp, snackbarHostState: SnackbarHostState) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(token) { backups = app.mods.backups() }
 
-    PageColumn {
+    ToolColumn(embedded = true) {
         BeerCard {
             CardHeader(
                 "Local backups",
@@ -579,7 +692,7 @@ private fun CompatPage(
         else "missing", File("/sys/devices/system/cpu/cpufreq").isDirectory))
     }
 
-    PageColumn {
+    ToolColumn(embedded = true) {
         BeerCard {
             CardHeader(
                 "Compatibility",
@@ -628,7 +741,7 @@ private fun DiagnosticsPage(
     var lastPath by remember { mutableStateOf<String?>(null) }
 
     val device = snapshot
-    PageColumn {
+    ToolColumn(embedded = true) {
         BeerCard {
             CardHeader(
                 "What the report contains",
@@ -692,6 +805,68 @@ private fun DiagnosticsPage(
 }
 
 @Composable
+private fun KernelCompatPage(snackbarHostState: SnackbarHostState) {
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val report = remember { KernelCompatibility.detectLocal() }
+    val statusColor = when (report.status) {
+        CompatibilityStatus.SUPPORTED -> BeerGreen
+        CompatibilityStatus.UNKNOWN -> BeerAmber
+        CompatibilityStatus.PATCHED_BUILD,
+        CompatibilityStatus.UNSUPPORTED_KERNEL,
+        CompatibilityStatus.UNSUPPORTED_DEVICE -> BeerRed
+    }
+
+    ToolColumn(embedded = true) {
+        BeerCard {
+            CardHeader(
+                title = report.headline,
+                subtitle = report.summary,
+                icon = Icons.AutoMirrored.Rounded.FactCheck,
+                trailing = {
+                    StatusPill(
+                        text = report.status.name.replace('_', ' '),
+                        color = statusColor,
+                    )
+                },
+            )
+            KeyValueRow("Device", "${report.deviceDisplay} (${report.device.ifBlank { "unknown" }})")
+            KeyValueRow("Kernel", report.kernel.ifBlank { "unknown" }, mono = true)
+            KeyValueRow("OS build", report.osBuild.ifBlank { "unknown" }, mono = true)
+            KeyValueRow(
+                "Supported kernels",
+                RootSession.SUPPORTED_KERNELS.joinToString(", "),
+                mono = true,
+            )
+            if (report.guidance.isNotEmpty()) {
+                ThinDivider()
+                Text("Guidance", style = MaterialTheme.typography.titleSmall)
+                report.guidance.forEach { line ->
+                    Text(
+                        text = "• $line",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            OutlinedButton(onClick = {
+                clipboard.setText(AnnotatedString(report.copyableSummary()))
+                scope.launch { snackbarHostState.showSnackbar("Compatibility info copied") }
+            }) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Copy device info")
+            }
+            NoteBanner(
+                "HorizonX refuses patched OS builds and unverified kernels. The Quest 3S " +
+                    "method never runs on a Quest 3, and vice versa.",
+                NoteTone.WARN,
+            )
+        }
+    }
+}
+
+@Composable
 private fun UpdatePage(
     app: RootbeerApp,
     state: Updater.State,
@@ -702,7 +877,7 @@ private fun UpdatePage(
 ) {
     val activity by app.activity.state.collectAsState()
     val updates = activity.filter { it.category == "UPDATE" }.take(4)
-    PageColumn {
+    ToolColumn(embedded = true) {
         BeerCard {
             CardHeader(
                 "Release channel",

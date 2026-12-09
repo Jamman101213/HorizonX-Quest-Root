@@ -194,7 +194,8 @@ class MagiskDoctor(
 
         val mirrorMatches = mirrorId.isNotBlank() && daemonId.isNotBlank() && mirrorId == daemonId
 
-        val kernelSupported = kernel in RootSession.SUPPORTED_KERNELS && osBuild !in RootSession.PATCHED_OS_BUILDS
+        val kernelSupported = kernel in RootSession.SUPPORTED_KERNELS &&
+            !RootSession.isPatchedBuild(dev, osBuild)
         val deviceSupported = dev == "eureka" || dev == "panther"
         val deviceLabel = when (dev) {
             "eureka" -> "Quest 3 (eureka)"
@@ -208,7 +209,7 @@ class MagiskDoctor(
                 title = "Kernel & firmware profile",
                 value = if (kernel.isNotBlank()) kernel else "unknown",
                 detail = when {
-                    osBuild in RootSession.PATCHED_OS_BUILDS ->
+                    RootSession.isPatchedBuild(dev, osBuild) ->
                         "$deviceLabel build $osBuild has patched firmware; Lantern cannot root it."
                     !deviceSupported ->
                         "Device '$deviceLabel' is not Quest 3 (eureka) or Quest 3S (panther)."

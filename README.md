@@ -1,4 +1,4 @@
-# HorizonX v1.0
+# HorizonX v1.0.0.1
 
 HorizonX is an Android and Meta Quest toolkit: root management, reversible CPU
 control, authorised Frida debugging, package and mod management, diagnostics
@@ -7,18 +7,21 @@ and developer tooling.
 The app source lives at the repository root. Lantern remains the root payload
 and is still selectable in the root flow.
 
-- Version: `1.0` (`versionCode` 1)
+- Version: `1.0.0.1` (`versionCode` 2)
 - Package: `com.jamman.horizonx`
 - Repository: `github.com/Jamman101213/HorizonX-Quest-Root`
 - minSdk 30, targetSdk 34, compileSdk 34
 - Kotlin 2.2, Jetpack Compose (Material 3), AGP 9
 
-## Installing 1.0
+## Installing 1.0.0.1
 
-1.0 is a clean break: it uses the `com.jamman.horizonx` package and a new
+1.0 was a clean break: it uses the `com.jamman.horizonx` package and a new
 release signing key. Uninstall any older Rootbeer or HorizonX build before
-installing `HorizonX-1.0.apk`. Android stores wireless-ADB authorisation per
+installing `HorizonX-1.0.0.1.apk`. Android stores wireless-ADB authorisation per
 installation, so approve the new pairing prompt on first launch.
+
+Installs already on 1.0 can update in place: 1.0.0.1 keeps the same package and
+signing key, with versionCode 2.
 
 ## Design
 

@@ -61,6 +61,27 @@ fun PageColumn(
     }
 }
 
+/**
+ * Content column used by full screens. When [embedded] is true the page is
+ * rendered without its own scroll container so it can live inside the
+ * single-page Tools list.
+ */
+@Composable
+fun ToolColumn(
+    embedded: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (embedded) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            content = content,
+        )
+    } else {
+        PageColumn(content = content)
+    }
+}
+
 @Composable
 fun BeerCard(
     modifier: Modifier = Modifier,

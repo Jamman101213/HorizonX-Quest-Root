@@ -14,17 +14,18 @@ enum class Dest(val label: String, val shortLabel: String, val icon: ImageVector
     HOME("Home", "Home", Icons.Rounded.Home),
     MODS("Mods", "Mods", Icons.Rounded.Extension),
     ROOT("Root", "Root", Icons.Rounded.Security),
-    APPS("Superuser", "Superuser", Icons.Rounded.Apps),
+    APPS("Superuser", "Apps", Icons.Rounded.Apps),
     TOOLS("Tools", "Tools", Icons.Rounded.Build),
     DEV("Developer Hub", "Dev", Icons.Rounded.DeveloperMode),
     SETTINGS("Settings", "Settings", Icons.Rounded.Settings);
 
     companion object {
         /**
-         * Easy navigation keeps three tabs only: the root page (with the ADB
-         * pairing controls inline), Mods, and the Superuser apps list. Other
-         * screens stay reachable from Quick Jump and the top-bar menu.
+         * Easy navigation keeps four tabs: the root page (with the ADB
+         * pairing controls inline), Mods, the inline Tools page, and the
+         * Superuser apps list. Other screens stay reachable from Quick Jump
+         * and the top-bar menu.
          */
-        val primary: List<Dest> = listOf(ROOT, MODS, APPS)
+        val primary: List<Dest> = listOf(ROOT, MODS, TOOLS, APPS)
     }
 }

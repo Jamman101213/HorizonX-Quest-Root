@@ -7,6 +7,7 @@ import com.jamman.horizonx.core.RootOps
 import com.jamman.horizonx.core.RootStatus
 import com.jamman.horizonx.cpu.CpuManager
 import com.jamman.horizonx.data.SettingsStore
+import com.jamman.horizonx.frida.FridaDoctor
 import com.jamman.horizonx.frida.FridaManager
 import com.jamman.horizonx.mods.ModManager
 import com.jamman.horizonx.root.MagiskDoctor
@@ -41,6 +42,9 @@ class RootbeerApp : Application() {
     lateinit var frida: FridaManager
         private set
 
+    lateinit var fridaDoctor: FridaDoctor
+        private set
+
     lateinit var doctor: MagiskDoctor
         private set
 
@@ -65,6 +69,7 @@ class RootbeerApp : Application() {
         cpu = CpuManager(this, activity, adb)
         mods = ModManager(this, activity)
         frida = FridaManager(this, adb, activity)
+        fridaDoctor = FridaDoctor(adb, frida, activity)
         doctor = MagiskDoctor(this, adb, activity)
     }
 }

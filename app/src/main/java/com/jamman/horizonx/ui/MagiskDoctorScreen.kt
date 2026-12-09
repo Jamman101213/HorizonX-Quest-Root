@@ -52,6 +52,7 @@ fun MagiskDoctorScreen(
     adbState: AdbState,
     onOpenModules: () -> Unit,
     snackbarHostState: SnackbarHostState,
+    embedded: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -70,7 +71,7 @@ fun MagiskDoctorScreen(
 
     val current = report
 
-    PageColumn {
+    ToolColumn(embedded) {
         BeerCard {
             CardHeader(
                 title = "Magisk Doctor",
@@ -266,6 +267,7 @@ fun MagiskModulesScreen(
     app: RootbeerApp,
     adbState: AdbState,
     snackbarHostState: SnackbarHostState,
+    embedded: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     var modules by remember { mutableStateOf<List<MagiskModule>>(emptyList()) }
@@ -282,7 +284,7 @@ fun MagiskModulesScreen(
         loading = false
     }
 
-    PageColumn {
+    ToolColumn(embedded) {
         BeerCard {
             CardHeader(
                 title = "Magisk Modules",

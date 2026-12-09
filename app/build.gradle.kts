@@ -24,9 +24,9 @@ android {
         applicationId = "com.jamman.horizonx"
         minSdk = 30
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
-        buildConfigField("String", "RELEASE_TAG", "\"1.0\"")
+        versionCode = 2
+        versionName = "1.0.0.1"
+        buildConfigField("String", "RELEASE_TAG", "\"1.0.0.1\"")
     }
 
     signingConfigs {

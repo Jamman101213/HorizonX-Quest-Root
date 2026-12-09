@@ -1,5 +1,32 @@
 # HorizonX changelog
 
+## v1.0.0.1 — inline Tools and 1.2.6 utilities (versionCode 2, tag 1.0.0.1)
+
+- **One-page Tools.** The Tools tab is now a single, searchable page: every
+  utility expands inline instead of opening a separate sub-page. Magisk
+  Doctor, Magisk Modules, Root Shell, Power & Magisk, Frida Server Doctor,
+  Frida server, Live System Monitor, kernel compatibility, device info, logs,
+  packages, storage, backups, compatibility, diagnostics, and updates all run
+  on the same page.
+- **Bottom navigation.** The bar is now Root, Mods, Tools and Apps, so the
+  inline Tools page is one tap away. Home and Quick Jump shortcuts open Tools
+  with the relevant card already expanded and scrolled into view.
+- **Frida Server Doctor.** Added a 7-check Frida audit (binary, process, uid,
+  CAP_SYS_PTRACE, SELinux domain, port 27042, and the re.frida.server temp
+  directory) with 1-tap repair and restart.
+- **Live System Monitor.** Added battery level/status, thermal zone,
+  RAM used/total, uptime, and the top memory processes.
+- **Kernel compatibility guidance.** Added a Tools card with the current
+  device/kernel/OS build, supported-kernel list, copyable device info, and
+  explicit guidance for unsupported devices, unverified kernels, and patched
+  firmware.
+- **Updated patched-build ceilings.** Rooting is blocked on Quest 3 builds
+  `53145330037100520` and newer, and Quest 3S builds `4183210024500610` and
+  newer. The December 3 build predates the patch and remains allowed.
+- Published as tag `1.0.0.1`, versionCode 2, with the signed release APK
+  attached. Existing 1.0 installs can update in place because the signing key
+  is unchanged.
+
 ## v1.0 — HorizonX rebrand (versionCode 1, tag 1.0)
 
 - Renamed the app from Rootbeer to HorizonX and gave it a clean identity:

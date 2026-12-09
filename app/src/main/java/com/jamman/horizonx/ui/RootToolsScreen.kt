@@ -76,6 +76,7 @@ fun RootShellScreen(
     adbState: AdbState,
     rootAvailable: Boolean,
     snackbarHostState: SnackbarHostState,
+    embedded: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -120,7 +121,7 @@ fun RootShellScreen(
         }
     }
 
-    PageColumn {
+    ToolColumn(embedded) {
         BeerCard {
             CardHeader(
                 title = "Root Shell",
@@ -264,6 +265,7 @@ fun PowerControlsScreen(
     adbState: AdbState,
     rootAvailable: Boolean,
     snackbarHostState: SnackbarHostState,
+    embedded: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -291,7 +293,7 @@ fun PowerControlsScreen(
         guardLog = status.second
     }
 
-    PageColumn {
+    ToolColumn(embedded) {
         BeerCard {
             CardHeader(
                 title = "Magisk & Power Controls",

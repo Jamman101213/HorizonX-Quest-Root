@@ -27,8 +27,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
@@ -78,17 +80,14 @@ import com.jamman.horizonx.ui.Dest
 import com.jamman.horizonx.ui.DeveloperScreen
 import com.jamman.horizonx.ui.HomeScreen
 import com.jamman.horizonx.ui.HorizonXSplash
-import com.jamman.horizonx.ui.MagiskDoctorScreen
-import com.jamman.horizonx.ui.MagiskModulesScreen
 import com.jamman.horizonx.ui.ModsScreen
 import com.jamman.horizonx.ui.OkGreen
-import com.jamman.horizonx.ui.PowerControlsScreen
 import com.jamman.horizonx.ui.RootScreen
-import com.jamman.horizonx.ui.RootShellScreen
 import com.jamman.horizonx.ui.RootbeerTheme
 import com.jamman.horizonx.ui.SettingsScreen
 import com.jamman.horizonx.ui.StatusDot
 import com.jamman.horizonx.ui.ToolsScreen
+import com.jamman.horizonx.ui.ToolsSection
 import com.jamman.horizonx.ui.openWirelessSettings
 import com.jamman.horizonx.update.Updater
 import kotlinx.coroutines.delay
@@ -99,10 +98,6 @@ private enum class Sub(val title: String) {
     ROOT_FLOW("Lantern Root"),
     ROOT_APPS("Root apps"),
     CPU("CPU governor"),
-    ROOT_SHELL("Root shell"),
-    POWER("Power & Magisk"),
-    MAGISK_DOCTOR("Magisk Doctor"),
-    MAGISK_MODULES("Magisk Modules"),
 }
 
 class MainActivity : ComponentActivity() {
@@ -127,6 +122,7 @@ class MainActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 var dest by rememberSaveable { mutableStateOf(Dest.ROOT) }
                 var sub by rememberSaveable { mutableStateOf<Sub?>(null) }
+                var toolsFocus by remember { mutableStateOf<ToolsSection?>(null) }
                 var navMenuOpen by remember { mutableStateOf(false) }
                 var quickJumpOpen by remember { mutableStateOf(false) }
                 var pendingApps by remember {
@@ -358,7 +354,7 @@ class MainActivity : ComponentActivity() {
                             )
                         },
                         bottomBar = {
-                            // Easy navigation: always the same three tabs, no
+                            // Easy navigation: always the same four tabs, no
                             // automatic rail/bar switch. Root is first and is
                             // the start page.
                             NavigationBar(
@@ -410,29 +406,6 @@ class MainActivity : ComponentActivity() {
                                             rootAvailable = rootAvailable,
                                             snackbarHostState = snackbarHostState,
                                         )
-                                        Sub.ROOT_SHELL -> RootShellScreen(
-                                            app = app,
-                                            adbState = adbState,
-                                            rootAvailable = rootAvailable,
-                                            snackbarHostState = snackbarHostState,
-                                        )
-                                        Sub.POWER -> PowerControlsScreen(
-                                            app = app,
-                                            adbState = adbState,
-                                            rootAvailable = rootAvailable,
-                                            snackbarHostState = snackbarHostState,
-                                        )
-                                        Sub.MAGISK_DOCTOR -> MagiskDoctorScreen(
-                                            app = app,
-                                            adbState = adbState,
-                                            onOpenModules = { sub = Sub.MAGISK_MODULES },
-                                            snackbarHostState = snackbarHostState,
-                                        )
-                                        Sub.MAGISK_MODULES -> MagiskModulesScreen(
-                                            app = app,
-                                            adbState = adbState,
-                                            snackbarHostState = snackbarHostState,
-                                        )
                                     }
                                 } else {
                                     when (dest) {
@@ -448,19 +421,33 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onOpenDoctor = {
                                                 dest = Dest.TOOLS
-                                                sub = Sub.MAGISK_DOCTOR
+                                                sub = null
+                                                toolsFocus = ToolsSection.MAGISK_DOCTOR
+                                            },
+                                            onOpenFridaDoctor = {
+                                                dest = Dest.TOOLS
+                                                sub = null
+                                                toolsFocus = ToolsSection.FRIDA_DOCTOR
                                             },
                                             onOpenModules = {
                                                 dest = Dest.TOOLS
-                                                sub = Sub.MAGISK_MODULES
+                                                sub = null
+                                                toolsFocus = ToolsSection.MAGISK_MODULES
                                             },
                                             onOpenShell = {
                                                 dest = Dest.TOOLS
-                                                sub = Sub.ROOT_SHELL
+                                                sub = null
+                                                toolsFocus = ToolsSection.ROOT_SHELL
                                             },
                                             onOpenPower = {
                                                 dest = Dest.TOOLS
-                                                sub = Sub.POWER
+                                                sub = null
+                                                toolsFocus = ToolsSection.POWER
+                                            },
+                                            onOpenMonitor = {
+                                                dest = Dest.TOOLS
+                                                sub = null
+                                                toolsFocus = ToolsSection.MONITOR
                                             },
                                             onOpenRootApps = {
                                                 dest = Dest.APPS
@@ -504,10 +491,8 @@ class MainActivity : ComponentActivity() {
                                             adbState = adbState,
                                             rootStateRooted = rootAvailable,
                                             updateState = updateState,
-                                            onOpenDoctor = { sub = Sub.MAGISK_DOCTOR },
-                                            onOpenModules = { sub = Sub.MAGISK_MODULES },
-                                            onOpenShell = { sub = Sub.ROOT_SHELL },
-                                            onOpenPower = { sub = Sub.POWER },
+                                            focus = toolsFocus,
+                                            onFocusConsumed = { toolsFocus = null },
                                             onCheckUpdate = { app.updater.check() },
                                             onDownloadUpdate = { app.updater.download() },
                                             onInstallUpdate = installUpdate,
@@ -545,16 +530,22 @@ class MainActivity : ComponentActivity() {
                         val items = remember {
                             listOf(
                                 Triple("Magisk Doctor", "10-point health audit, 1-tap repair & Zygisk", Icons.Rounded.HealthAndSafety) to {
-                                    dest = Dest.TOOLS; sub = Sub.MAGISK_DOCTOR
+                                    dest = Dest.TOOLS; sub = null; toolsFocus = ToolsSection.MAGISK_DOCTOR
                                 },
                                 Triple("Magisk Modules", "Enable, disable & manage /data/adb/modules", Icons.Rounded.Extension) to {
-                                    dest = Dest.TOOLS; sub = Sub.MAGISK_MODULES
+                                    dest = Dest.TOOLS; sub = null; toolsFocus = ToolsSection.MAGISK_MODULES
                                 },
                                 Triple("Root Shell", "Run commands as root or ADB shell", Icons.Rounded.Terminal) to {
-                                    dest = Dest.TOOLS; sub = Sub.ROOT_SHELL
+                                    dest = Dest.TOOLS; sub = null; toolsFocus = ToolsSection.ROOT_SHELL
                                 },
                                 Triple("Power & Magisk", "Restart Magisk, soft reboot, supervisor", Icons.Rounded.PowerSettingsNew) to {
-                                    dest = Dest.TOOLS; sub = Sub.POWER
+                                    dest = Dest.TOOLS; sub = null; toolsFocus = ToolsSection.POWER
+                                },
+                                Triple("Frida Server Doctor", "7-check Frida audit, port 27042, 1-tap repair", Icons.Rounded.BugReport) to {
+                                    dest = Dest.TOOLS; sub = null; toolsFocus = ToolsSection.FRIDA_DOCTOR
+                                },
+                                Triple("Live System Monitor", "Battery, thermals, RAM and top processes", Icons.Rounded.Memory) to {
+                                    dest = Dest.TOOLS; sub = null; toolsFocus = ToolsSection.MONITOR
                                 },
                                 Triple("CPU Governor", "Tune CPU min/max & governor", Icons.Rounded.Speed) to {
                                     dest = Dest.ROOT; sub = Sub.CPU

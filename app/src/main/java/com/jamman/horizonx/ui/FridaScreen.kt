@@ -55,6 +55,7 @@ fun FridaScreen(
     app: RootbeerApp,
     adbState: AdbState,
     snackbarHostState: SnackbarHostState,
+    embedded: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -106,7 +107,7 @@ fun FridaScreen(
     val connected = adbState is AdbState.Connected
     val current = status
 
-    PageColumn {
+    ToolColumn(embedded) {
         BeerCard {
             CardHeader(
                 title = "Frida server",
