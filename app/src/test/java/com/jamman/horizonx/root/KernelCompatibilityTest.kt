@@ -40,6 +40,45 @@ class KernelCompatibilityTest {
     }
 
     @Test
+    fun quest3sAllowsDecemberThirdKernel() {
+        assertTrue(RootSession.isKernelSupported("panther", "5.10.252-g3da587732ff5"))
+        val report = KernelCompatibility.evaluate(
+            device = "panther",
+            kernel = "5.10.252-g3da587732ff5",
+            osBuild = "4183210022500610",
+        )
+        assertEquals(CompatibilityStatus.SUPPORTED, report.status)
+    }
+
+    @Test
+    fun quest3RejectsQuest3sOnlyKernel() {
+        assertFalse(RootSession.isKernelSupported("eureka", "5.10.252-g3da587732ff5"))
+        val report = KernelCompatibility.evaluate(
+            device = "eureka",
+            kernel = "5.10.252-g3da587732ff5",
+            osBuild = "53145330033300520",
+        )
+        assertEquals(CompatibilityStatus.UNSUPPORTED_KERNEL, report.status)
+    }
+
+    @Test
+    fun supportedKernelListIsDeviceSpecific() {
+        assertEquals(
+            setOf("5.10.252-g6deb404545b9", "5.10.252-g5f77d6a0d7d3"),
+            RootSession.supportedKernels("eureka"),
+        )
+        assertEquals(
+            setOf(
+                "5.10.252-g6deb404545b9",
+                "5.10.252-g5f77d6a0d7d3",
+                "5.10.252-g3da587732ff5",
+            ),
+            RootSession.supportedKernels("panther"),
+        )
+        assertTrue(RootSession.supportedKernels("unknown").isEmpty())
+    }
+
+    @Test
     fun compatibilityReportFlagsPatchedBuilds() {
         val patched = KernelCompatibility.evaluate(
             device = "eureka",

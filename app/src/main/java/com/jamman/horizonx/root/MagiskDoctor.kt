@@ -194,7 +194,7 @@ class MagiskDoctor(
 
         val mirrorMatches = mirrorId.isNotBlank() && daemonId.isNotBlank() && mirrorId == daemonId
 
-        val kernelSupported = kernel in RootSession.SUPPORTED_KERNELS &&
+        val kernelSupported = RootSession.isKernelSupported(dev, kernel) &&
             !RootSession.isPatchedBuild(dev, osBuild)
         val deviceSupported = dev == "eureka" || dev == "panther"
         val deviceLabel = when (dev) {
@@ -216,7 +216,10 @@ class MagiskDoctor(
                     kernelSupported ->
                         "$deviceLabel · verified kernel profile (OS build ${osBuild.ifBlank { "?" }})."
                     else ->
-                        "$deviceLabel is on an uncalibrated kernel (expected ${RootSession.SUPPORTED_KERNELS.joinToString(" or ")})."
+                        "$deviceLabel is on an uncalibrated kernel (expected " +
+                            RootSession.supportedKernels(dev)
+                                .ifEmpty { RootSession.SUPPORTED_KERNELS }
+                                .joinToString(" or ") + ")."
                 },
                 state = if (deviceSupported && kernelSupported) CheckState.OK else CheckState.FAIL,
             ),

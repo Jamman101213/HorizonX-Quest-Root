@@ -1,4 +1,4 @@
-# HorizonX v1.0.0.1
+# HorizonX v1.0.0.2
 
 HorizonX is an Android and Meta Quest toolkit: root management, reversible CPU
 control, authorised Frida debugging, package and mod management, diagnostics
@@ -7,21 +7,21 @@ and developer tooling.
 The app source lives at the repository root. Lantern remains the root payload
 and is still selectable in the root flow.
 
-- Version: `1.0.0.1` (`versionCode` 2)
+- Version: `1.0.0.2` (`versionCode` 3)
 - Package: `com.jamman.horizonx`
 - Repository: `github.com/Jamman101213/HorizonX-Quest-Root`
 - minSdk 30, targetSdk 34, compileSdk 34
 - Kotlin 2.2, Jetpack Compose (Material 3), AGP 9
 
-## Installing 1.0.0.1
+## Installing 1.0.0.2
 
 1.0 was a clean break: it uses the `com.jamman.horizonx` package and a new
 release signing key. Uninstall any older Rootbeer or HorizonX build before
-installing `HorizonX-1.0.0.1.apk`. Android stores wireless-ADB authorisation per
+installing `HorizonX-1.0.0.2.apk`. Android stores wireless-ADB authorisation per
 installation, so approve the new pairing prompt on first launch.
 
-Installs already on 1.0 can update in place: 1.0.0.1 keeps the same package and
-signing key, with versionCode 2.
+Installs already on 1.0.x can update in place: 1.0.0.2 keeps the same package
+and signing key, with versionCode 3.
 
 ## Design
 
@@ -33,8 +33,8 @@ signing key, with versionCode 2.
 | Error | `#E4675F` |
 | Warning | `#F0B85A` |
 
-The bottom bar is fixed to three destinations (Root, Mods and Superuser apps)
-on every screen size; Root is the start page and opens the Lantern root screen
+The bottom bar is fixed to four destinations (Root, Mods, Tools and Apps) on
+every screen size; Root is the start page and opens the Lantern root screen
 with the Wireless ADB controls inline. The top-bar menu and Quick Jump open the
 remaining screens (Home, Tools, Developer Hub, Settings). Pages share one
 spacing scale and a 980 dp content cap so text stays readable in a headset.
@@ -49,9 +49,10 @@ the launcher icon, the Android 12+ system splash and the monochrome themed icon.
 2. **Mods** — installed packages, APK inspection, backups.
 3. **Root** — root capability report, recovery guidance, CPU and root-app
    sub-pages.
-4. **Superuser** — installed apps with their Magisk su policy.
-5. **Tools** — device info, logs, packages, storage, backups, compatibility,
-   diagnostics, Frida, updates.
+4. **Apps** — installed apps with their Magisk su policy.
+5. **Tools** — one searchable page with device info, logs, packages, storage,
+   backups, Frida, the live system monitor, compatibility, diagnostics and
+   updates.
 6. **Developer Hub** — docs, APK validator, guidelines, changelog, community.
 7. **Settings** — theme, ADB pairing, update channel and su policy.
 
@@ -82,14 +83,19 @@ Two payloads ship in `assets/payload`: `Lantern-3` for the Quest 3 and
 behaviour) exposes Auto / Lantern-3 / Lantern-3s; a manual choice that
 contradicts the reported codename is rejected before anything is pushed, and
 the binary itself refuses to run on the other headset (`TARGET_MISMATCH`).
-The gate is the kernel release, not the OS incremental. Two calibrated
-profiles are accepted: `5.10.252-g6deb404545b9` and
-`5.10.252-g5f77d6a0d7d3` (the current 2.10 OTA kernel). Both were read from
-their own vmlinux; the three image addresses are identical, so one payload per
-device covers both. The OS builds seen in the field (`53145330026600520` and
-`53145330033300520` for Quest 3, `4183210021300610` for Quest 3S) are logged
-but not required. Any other kernel is refused with `KERNEL_MISMATCH` before
-tracefs, so it never runs against an uncalibrated image.
+The gate is the kernel release, not the OS incremental. Quest 3 accepts
+`5.10.252-g6deb404545b9` and `5.10.252-g5f77d6a0d7d3`; Quest 3S accepts those
+two plus `5.10.252-g3da587732ff5` from the December 3 build
+`4183210022500610`. Each profile was read from its own vmlinux, and the three
+image addresses (`do_timer_create`, `selinux_state`,
+`sysctl_perf_event_paranoid`) are identical within a device, so one payload per
+device covers all of its releases. The 3da5 Quest 3S image was verified against
+the public December 3 OTA and its `do_timer_create+0x94` call site is
+byte-identical. The OS builds seen in the field (`53145330026600520` and
+`53145330033300520` for Quest 3, `4183210021300610` and `4183210022500610` for
+Quest 3S) are logged but not required. Any other kernel is refused with
+`KERNEL_MISMATCH` before tracefs, so it never runs against an uncalibrated
+image.
 
 #### Stability after root
 
@@ -271,9 +277,9 @@ timeout.
 
 These are **not verified**:
 
-- a repeat of the Quest 3S end-to-end run in this change. The group's field
-  report says root works on both Quest 3 and 3S; no 3S or 5f77 device was
-  attached here, and the 3S payload is symbol-verified from its own vmlinux;
+- a Quest 3S end-to-end run on the December 3 build `4183210022500610`
+  (kernel `5.10.252-g3da587732ff5`). Its vmlinux was symbol-verified against
+  the existing panther addresses, but no 3da5 headset was attached here;
 - real cpufreq reads and a governor change plus restore;
 - the Frida push, digest re-check, start/stop and log tail; the new
   capability-aware root launcher and status reporting are build- and

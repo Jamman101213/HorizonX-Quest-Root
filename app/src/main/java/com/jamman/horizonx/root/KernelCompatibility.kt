@@ -29,7 +29,12 @@ data class CompatibilityReport(
         appendLine("Kernel: ${kernel.ifBlank { "unknown" }}")
         appendLine("OS Build: ${osBuild.ifBlank { "unknown" }}")
         appendLine("Status: $headline")
-        append("Supported kernels: ${RootSession.SUPPORTED_KERNELS.joinToString(", ")}")
+        append(
+            "Supported kernels: " +
+                RootSession.supportedKernels(device)
+                    .ifEmpty { RootSession.SUPPORTED_KERNELS }
+                    .joinToString(", ")
+        )
     }
 }
 
@@ -57,7 +62,9 @@ object KernelCompatibility {
         val cleanKernel = kernel.trim()
         val cleanBuild = osBuild.trim()
         val display = SUPPORTED_DEVICES[cleanDevice] ?: cleanDevice.ifBlank { "Unknown device" }
-        val supportedList = RootSession.SUPPORTED_KERNELS.joinToString(" or ")
+        val supported = RootSession.supportedKernels(cleanDevice)
+            .ifEmpty { RootSession.SUPPORTED_KERNELS }
+        val supportedList = supported.joinToString(" or ")
 
         if (cleanDevice.isNotBlank() && cleanDevice !in SUPPORTED_DEVICES) {
             return CompatibilityReport(
@@ -111,7 +118,7 @@ object KernelCompatibility {
             )
         }
 
-        if (cleanKernel !in RootSession.SUPPORTED_KERNELS) {
+        if (!RootSession.isKernelSupported(cleanDevice, cleanKernel)) {
             return CompatibilityReport(
                 status = CompatibilityStatus.UNSUPPORTED_KERNEL,
                 device = cleanDevice,

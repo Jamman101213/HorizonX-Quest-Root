@@ -464,11 +464,12 @@ class RootSession(
                             "in this update; Lantern cannot safely root it."
                     )
                 }
-                if (kernelRelease.isNotBlank() && kernelRelease !in SUPPORTED_KERNELS) {
+                val allowedKernels = supportedKernels(target.codename)
+                if (kernelRelease.isNotBlank() && kernelRelease !in allowedKernels) {
                     throw RootFailure(
                         "Kernel mismatch on ${target.device} (${target.codename}): running " +
                             "'$kernelRelease' (OS build ${osBuild.ifBlank { "?" }}), but Lantern is " +
-                            "calibrated only for ${SUPPORTED_KERNELS.joinToString(" or ")}. " +
+                            "calibrated only for ${allowedKernels.joinToString(" or ")}. " +
                             "Refusing to run against unverified kernel addresses to prevent a kernel panic."
                     )
                 }
@@ -1345,7 +1346,35 @@ class RootSession(
         val SUPPORTED_KERNELS = setOf(
             "5.10.252-g6deb404545b9",
             "5.10.252-g5f77d6a0d7d3",
+            "5.10.252-g3da587732ff5",
         )
+
+        /**
+         * Kernel profiles are device-specific: the Quest 3 and Quest 3S share
+         * a kernel family but not symbol addresses. The 3da5 profile is only
+         * for Quest 3S build 4183210022500610 (December 3), whose vmlinux was
+         * verified to match the existing panther addresses.
+         */
+        private val QUEST3_KERNELS = setOf(
+            "5.10.252-g6deb404545b9",
+            "5.10.252-g5f77d6a0d7d3",
+        )
+        private val QUEST3S_KERNELS = setOf(
+            "5.10.252-g6deb404545b9",
+            "5.10.252-g5f77d6a0d7d3",
+            "5.10.252-g3da587732ff5",
+        )
+
+        fun supportedKernels(device: String): Set<String> = when (
+            device.trim().lowercase(Locale.US)
+        ) {
+            "eureka" -> QUEST3_KERNELS
+            "panther" -> QUEST3S_KERNELS
+            else -> emptySet()
+        }
+
+        fun isKernelSupported(device: String, kernel: String): Boolean =
+            kernel.trim() in supportedKernels(device)
 
         /** First patched build for Quest 3. Builds at or above this are blocked. */
         const val PATCHED_QUEST3_BUILD = 53145330037100520L

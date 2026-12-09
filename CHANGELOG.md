@@ -1,5 +1,23 @@
 # HorizonX changelog
 
+## v1.0.0.2 — Quest 3S December 3 kernel support (versionCode 3, tag 1.0.0.2)
+
+- **Quest 3S build `4183210022500610` can root again.** The December 3 update
+  shipped kernel `5.10.252-g3da587732ff5`, which the previous allowlist
+  rejected. The public OTA's `boot.img` was extracted and its vmlinux
+  symbol-verified: `do_timer_create`, `selinux_state` and
+  `sysctl_perf_event_paranoid` resolve to the same addresses as the existing
+  panther profiles, and the `do_timer_create+0x94` allocation site is
+  byte-identical. The rebuilt `Lantern-3s` payload accepts this kernel.
+- **Device-specific kernel allowlists.** `5.10.252-g3da587732ff5` is accepted
+  only for Quest 3S (`panther`). Quest 3 (`eureka`) still accepts only its two
+  verified kernels, and the payload's own device gate still refuses a Quest 3S
+  binary on a Quest 3 (and vice versa).
+- **Patched-build ceiling unchanged.** Quest 3S builds `4183210024500610` and
+  newer remain blocked; `4183210022500610` predates the patch and is allowed.
+- Published as tag `1.0.0.2`, versionCode 3. Same package and signing key as
+  1.0.0.1, so existing installs update in place.
+
 ## v1.0.0.1 — inline Tools and 1.2.6 utilities (versionCode 2, tag 1.0.0.1)
 
 - **One-page Tools.** The Tools tab is now a single, searchable page: every

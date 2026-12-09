@@ -835,7 +835,9 @@ private fun KernelCompatPage(snackbarHostState: SnackbarHostState) {
             KeyValueRow("OS build", report.osBuild.ifBlank { "unknown" }, mono = true)
             KeyValueRow(
                 "Supported kernels",
-                RootSession.SUPPORTED_KERNELS.joinToString(", "),
+                RootSession.supportedKernels(report.device)
+                    .ifEmpty { RootSession.SUPPORTED_KERNELS }
+                    .joinToString(", "),
                 mono = true,
             )
             if (report.guidance.isNotEmpty()) {
