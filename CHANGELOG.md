@@ -14,7 +14,12 @@
   reads releases from that repository.
 - Rebuilt as 1.0 on the fixed 1.2.4 codebase: root-first navigation, working
   top-bar Root shortcuts, non-sticky OTA selection, downgrade refusal, Magisk
-  Doctor, root settings, Rooty and Frida log tools.
+  Doctor, root settings and Frida log tools.
+- Removed the Rooty AI assistant, its chat/voice screens, microphone permission
+  and related settings. The bottom bar is now Root, Mods and Superuser apps.
+- New animated HorizonX splash: the mark pulses over the charcoal background
+  with a loading spinner, then fades into the Root screen. The launcher icon,
+  splash mark and Android 12+ system splash use the redesigned horizon ring.
 - No release is published yet; 1.2.4 remains the last published artifact.
 
 ## v1.2.4 — 1.2.3 navigation + 1.35 features (versionCode 26, tag 1.2.4)

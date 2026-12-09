@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="160dp"
+    android:height="160dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Horizon X -->
+    <path
+        android:strokeColor="#F4EBE9"
+        android:strokeWidth="11"
+        android:strokeLineCap="round"
+        android:pathData="M36,32L84,80M84,32L36,80" />
+    <!-- Sun at the crossing -->
+    <path
+        android:fillColor="#D8433A"
+        android:pathData="M60,48L68,56L60,64L52,56Z" />
+    <!-- Horizon line -->
+    <path
+        android:strokeColor="#D8433A"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M38,91L82,91" />
+</vector>

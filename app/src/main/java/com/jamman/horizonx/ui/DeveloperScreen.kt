@@ -190,8 +190,6 @@ private fun DocsTab() {
             "validated against the governor list and the hardware range, then read back.")
         DocLine("mods", "ModManager uses PackageManager and the APK zip directory. Backups copy " +
             "the base APK and split APKs into private storage.")
-        DocLine("ai", "AiClient speaks the OpenAI chat-completions protocol. The key lives in an " +
-            "Android Keystore AES-GCM envelope.")
         DocLine("tools", "Logs, packages, storage, compatibility and diagnostics. Each check is " +
             "a real read of this device.")
     }
@@ -199,28 +197,21 @@ private fun DocsTab() {
         CardHeader("Security model", "What the app refuses to do", icon = Icons.Rounded.Code)
         Bullet("No silent installs: every package goes through Android's installer.")
         Bullet("No automatic execution of a submitted package.")
-        Bullet("No AI tool access, no AI-initiated commands, no AI device access.")
         Bullet("No CPU writes outside the cpufreq policy directory; thermal limits are untouched.")
         Bullet("No fabricated root state: a failed su probe is reported as unavailable.")
-        Bullet("No diagnostic report ever contains the API key.")
+        Bullet("No diagnostic report contains credentials or ADB pairing keys.")
     }
     BeerCard {
         CardHeader("Local API and file formats", null, icon = Icons.Rounded.Code)
         DocLine(
-            "AI endpoint",
-            "POST {baseUrl}/chat/completions with model, messages, temperature and stream. " +
-                "Bearer key in the Authorization header. Streaming responses are SSE " +
-                "data: lines terminated by [DONE].",
+            "settings",
+            "SharedPreferences file in app-private storage. Theme, accent, ADB " +
+                "auto-connect and SU policy are stored as plain keys; no credentials.",
         )
         DocLine(
             "activity.json",
             "Array of {id, at, category, title, detail, ok} in filesDir. Capped at 200 " +
-                "events; never contains the AI key.",
-        )
-        DocLine(
-            "ai_conversations.json",
-            "Array of {id, title, updatedAt, messages:[{role, content}]} in filesDir. " +
-                "Capped at 30 threads.",
+                "events; never contains credentials or ADB pairing keys.",
         )
         DocLine(
             "Backups",
@@ -517,13 +508,15 @@ private fun ChangelogTab() {
         CardHeader("v1.0 — HorizonX", "Current release", icon = Icons.Rounded.AutoAwesome)
         Bullet("Rebranded from Rootbeer to HorizonX with the new com.jamman.horizonx " +
             "package and a fresh release signing key. Uninstall older builds first.")
+        Bullet("Removed the Rooty assistant; the app is now focused on root, mods and tools.")
+        Bullet("New animated HorizonX splash and a refreshed launcher/splash logo.")
         Bullet("New charcoal + dark-red theme is the default; Lantern green stays available.")
         Bullet("Lantern remains a root payload option for Quest 3 and Quest 3S.")
         Bullet("Updates are read from github.com/Jamman101213/HorizonX-Quest-Root.")
-        Bullet("Fixed top-bar Root shortcuts, Rooty's Magisk restart check and stale update labels.")
+        Bullet("Fixed top-bar Root shortcuts and stale update labels.")
         Bullet("OTA picks the newest published release and refuses in-place downgrades.")
         Bullet("Root-first navigation with three fixed tabs; Root is the start page.")
-        Bullet("Magisk Doctor, Magisk modules, root settings, Rooty and Frida log tools.")
+        Bullet("Magisk Doctor, Magisk modules, root settings, Frida log tools and diagnostics.")
     }
     BeerCard {
         CardHeader("Earlier", null)

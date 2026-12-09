@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.Extension
@@ -48,8 +47,6 @@ import com.jamman.horizonx.RootbeerApp
 import com.jamman.horizonx.adb.AdbState
 import com.jamman.horizonx.core.DeviceInfo
 import com.jamman.horizonx.core.DeviceSnapshot
-import com.jamman.horizonx.data.AI_BASE_URL
-import com.jamman.horizonx.data.AppSettings
 import com.jamman.horizonx.root.RootSession
 import com.jamman.horizonx.update.Updater
 import kotlinx.coroutines.launch
@@ -57,7 +54,6 @@ import kotlinx.coroutines.launch
 @Composable
 fun HomeScreen(
     app: RootbeerApp,
-    settings: AppSettings,
     adbState: AdbState,
     rootState: RootSession.UiState,
     updateState: Updater.State,
@@ -204,27 +200,27 @@ fun HomeScreen(
                     onClick = { onNavigate(Dest.TOOLS) },
                 )
                 QuickTile(
-                    title = "Rooty AI",
-                    subtitle = settings.aiModel.ifBlank { "configure" },
-                    icon = Icons.Rounded.AutoAwesome,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onNavigate(Dest.AI) },
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickTile(
                     title = "Developer",
                     subtitle = "docs & tools",
                     icon = Icons.Rounded.DeveloperMode,
                     modifier = Modifier.weight(1f),
                     onClick = { onNavigate(Dest.DEV) },
                 )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 QuickTile(
                     title = "Settings",
                     subtitle = "ADB & appearance",
                     icon = Icons.Rounded.Settings,
                     modifier = Modifier.weight(1f),
                     onClick = { onNavigate(Dest.SETTINGS) },
+                )
+                QuickTile(
+                    title = "Lantern Root",
+                    subtitle = "exploit & ADB",
+                    icon = Icons.Rounded.Security,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenRootFlow,
                 )
             }
         }
@@ -332,11 +328,6 @@ fun HomeScreen(
                 detail = snapshot?.root?.implementation?.takeIf { snapshot?.root?.available == true }
                     ?: "not available",
                 ok = snapshot?.root?.available == true,
-            )
-            ComponentRow(
-                name = "AI provider",
-                detail = AI_BASE_URL.substringAfter("//").substringBefore("/"),
-                ok = settings.aiModel.isNotBlank() && app.aiKeys.hasKey(),
             )
             ComponentRow(
                 name = "Update channel",

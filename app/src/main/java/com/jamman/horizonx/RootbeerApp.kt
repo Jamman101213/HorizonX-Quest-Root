@@ -2,8 +2,6 @@ package com.jamman.horizonx
 
 import android.app.Application
 import com.jamman.horizonx.adb.AdbController
-import com.jamman.horizonx.ai.AiConversationStore
-import com.jamman.horizonx.ai.AiKeyStore
 import com.jamman.horizonx.core.ActivityLog
 import com.jamman.horizonx.core.RootOps
 import com.jamman.horizonx.core.RootStatus
@@ -40,12 +38,6 @@ class RootbeerApp : Application() {
     lateinit var mods: ModManager
         private set
 
-    lateinit var aiKeys: AiKeyStore
-        private set
-
-    lateinit var conversations: AiConversationStore
-        private set
-
     lateinit var frida: FridaManager
         private set
 
@@ -72,8 +64,6 @@ class RootbeerApp : Application() {
         updater = Updater(this, adb, activity)
         cpu = CpuManager(this, activity, adb)
         mods = ModManager(this, activity)
-        aiKeys = AiKeyStore(this)
-        conversations = AiConversationStore(this)
         frida = FridaManager(this, adb, activity)
         doctor = MagiskDoctor(this, adb, activity)
     }

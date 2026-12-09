@@ -82,11 +82,6 @@ data class AppSettings(
     val waitForBootSettle: Boolean = true,
     val autoRetryTracefs: Boolean = true,
     val defaultSuPolicy: DefaultSuPolicy = DefaultSuPolicy.DENY_SAFE,
-    val aiModel: String = DEFAULT_FREE_MODEL,
-    val aiSystemPrompt: String = DEFAULT_SYSTEM_PROMPT,
-    val aiStream: Boolean = true,
-    val aiTemperature: Float = 0.3f,
-    val rootySpeakReplies: Boolean = true,
 )
 
 class SettingsStore(context: Context) {
@@ -123,17 +118,7 @@ class SettingsStore(context: Context) {
                 .putBoolean("branding_horizonx_100", true)
                 .apply()
         }
-        // V1.22 removes every assistant provider except OpenRouter and moves the
-        // default to a free model. Reset the old defaults once; a key the user
-        // saves later still takes precedence over the build-time key.
-        if (!prefs.getBoolean("ai_openrouter_v122", false)) {
-            prefs.edit()
-                .putString("ai_model", DEFAULT_FREE_MODEL)
-                .putBoolean("ai_openrouter_v122", true)
-                .apply()
-        }
-        fun <T : Enum<T>> enum(key: String, default: T): T {
-            val raw = prefs.getString(key, null) ?: return default
+        fun <T : Enum<T>> enum(key: String, default: T): T {            val raw = prefs.getString(key, null) ?: return default
             return runCatching { java.lang.Enum.valueOf(default.declaringJavaClass, raw) }
                 .getOrDefault(default)
         }
@@ -156,14 +141,6 @@ class SettingsStore(context: Context) {
             waitForBootSettle = prefs.getBoolean("wait_for_boot_settle", true),
             autoRetryTracefs = prefs.getBoolean("auto_retry_tracefs", true),
             defaultSuPolicy = enum("default_su_policy", DefaultSuPolicy.DENY_SAFE),
-            // OpenRouter is the only backend in 1.22, so the endpoint is the
-            // constant in AiDefaults and has no preference entry any more.
-            aiModel = prefs.getString("ai_model", DEFAULT_FREE_MODEL) ?: DEFAULT_FREE_MODEL,
-            aiSystemPrompt = prefs.getString("ai_system_prompt", DEFAULT_SYSTEM_PROMPT)
-                ?: DEFAULT_SYSTEM_PROMPT,
-            aiStream = prefs.getBoolean("ai_stream", true),
-            aiTemperature = prefs.getFloat("ai_temperature", 0.3f).coerceIn(0f, 2f),
-            rootySpeakReplies = prefs.getBoolean("rooty_speak_replies", true),
         )
     }
 
@@ -193,11 +170,6 @@ class SettingsStore(context: Context) {
             .putBoolean("wait_for_boot_settle", s.waitForBootSettle)
             .putBoolean("auto_retry_tracefs", s.autoRetryTracefs)
             .putString("default_su_policy", s.defaultSuPolicy.name)
-            .putString("ai_model", s.aiModel)
-            .putString("ai_system_prompt", s.aiSystemPrompt)
-            .putBoolean("ai_stream", s.aiStream)
-            .putFloat("ai_temperature", s.aiTemperature)
-            .putBoolean("rooty_speak_replies", s.rootySpeakReplies)
             .apply()
     }
 }

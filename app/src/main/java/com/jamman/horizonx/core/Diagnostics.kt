@@ -6,7 +6,6 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import com.jamman.horizonx.adb.AdbState
 import com.jamman.horizonx.cpu.CpuPolicy
-import com.jamman.horizonx.data.AI_BASE_URL
 import com.jamman.horizonx.data.AppSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,9 +17,8 @@ import java.util.Locale
 /**
  * Builds the report a user can hand to HorizonX staff.
  *
- * Everything here is read from the device at call time.  It intentionally omits
- * the AI key and any other credential; the only AI fact included is whether a
- * key is present.
+ * Everything here is read from the device at call time. It intentionally omits
+ * credentials, ADB pairing keys and API keys.
  */
 object DiagnosticReport {
 
@@ -33,7 +31,6 @@ object DiagnosticReport {
         rooted: Boolean,
         activity: List<ActivityEvent>,
         policies: List<CpuPolicy>,
-        aiKeyPresent: Boolean,
     ): File? = withContext(Dispatchers.IO) {
         runCatching {
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
@@ -104,9 +101,6 @@ object DiagnosticReport {
                     }
                     appendLine()
                     appendLine("== Components ==")
-                    appendLine("ai_model=${settings.aiModel}")
-                    appendLine("ai_endpoint=$AI_BASE_URL")
-                    appendLine("ai_key_present=$aiKeyPresent")
                     appendLine("adb_auto_connect=${settings.autoConnect}")
                     appendLine("adb_host=${settings.adbHost}:${settings.adbPort}")
                     appendLine()

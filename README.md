@@ -1,8 +1,8 @@
 # HorizonX v1.0
 
 HorizonX is an Android and Meta Quest toolkit: root management, reversible CPU
-control, authorised Frida debugging, package and mod management, diagnostics,
-developer tooling and an integrated AI assistant.
+control, authorised Frida debugging, package and mod management, diagnostics
+and developer tooling.
 
 The app source lives at the repository root. Lantern remains the root payload
 and is still selectable in the root flow.
@@ -30,11 +30,15 @@ installation, so approve the new pairing prompt on first launch.
 | Error | `#E4675F` |
 | Warning | `#F0B85A` |
 
-The bottom bar is fixed to three destinations (Root, Rooty and Superuser apps)
+The bottom bar is fixed to three destinations (Root, Mods and Superuser apps)
 on every screen size; Root is the start page and opens the Lantern root screen
 with the Wireless ADB controls inline. The top-bar menu and Quick Jump open the
-remaining screens (Home, Mods, Tools, Developer Hub, Settings). Pages share one
+remaining screens (Home, Tools, Developer Hub, Settings). Pages share one
 spacing scale and a 980 dp content cap so text stays readable in a headset.
+
+On launch, a pulsing HorizonX mark with a loading spinner holds the first beat
+of the session and then fades into the Root screen. The same mark is used for
+the launcher icon, the Android 12+ system splash and the monochrome themed icon.
 
 ## Navigation
 
@@ -42,9 +46,9 @@ spacing scale and a 980 dp content cap so text stays readable in a headset.
 2. **Mods** — installed packages, APK inspection, backups.
 3. **Root** — root capability report, recovery guidance, CPU and root-app
    sub-pages.
-4. **Tools** — device info, logs, packages, storage, backups, compatibility,
+4. **Superuser** — installed apps with their Magisk su policy.
+5. **Tools** — device info, logs, packages, storage, backups, compatibility,
    diagnostics, Frida, updates.
-5. **Rooty** — the AI assistant: chat, free-model setup and voice commands.
 6. **Developer Hub** — docs, APK validator, guidelines, changelog, community.
 7. **Settings** — theme, ADB pairing, update channel and su policy.
 
@@ -186,68 +190,7 @@ No stealth, anti-tamper bypass or automatic target injection exists.
 `DiagnosticReport` writes a plain-text report containing device facts, root
 state, ADB state, storage, CPU policies, component settings and the last 30
 operations. It is written to the app's external files directory and shared
-through `FileProvider`. The AI key is never included — only whether one exists.
-
-### Rooty (AI assistant)
-
-- OpenRouter only: every other provider preset was removed, so requests go to
-  `https://openrouter.ai/api/v1` with one billing relationship.
-- The model list contains only free models (`pricing.prompt` and
-  `pricing.completion` are both zero) sorted by context window, with
-  Nemotron 3 Ultra at the top. "Refresh free models" re-reads OpenRouter's
-  `/models` catalogue at runtime.
-- Streaming toggle, model, temperature, system instructions. Reasoning tokens
-  are surfaced as progress instead of leaving the bubble on "Thinking…".
-- The key is encrypted with AES-GCM under a non-exportable Android Keystore key.
-  There is no plaintext fallback: if the Keystore refuses, the save fails and the
-  UI says so. A key may also be baked in from the untracked
-  `local.properties` entry `openrouter.key`; a stored key overrides it. An
-  embedded key is extractable from the APK, so such a build is private.
-- To bake a key in, add `openrouter.key=<key>` to `local.properties`
-  (gitignored) and rebuild. A fresh clone has no key, so the APK asks for one in
-  Setup; the endpoint and free-model list still work without it.
-- Conversation history is JSON in app-private storage, capped at 30 threads.
-- The assistant has no tools, no root channel and no way to issue a command.
-  Device changes always go through a separate screen with its own confirmation.
-
-### Rooty (voice)
-
-- Rooty is the assistant's name and optional voice mode. Turn it on with the
-  **Rooty** chip in Chat, grant the microphone permission, and say
-  **"Hey Rooty, <action>"**. Listening stops when the AI screen closes, when the
-  chip is turned off, when the app goes to the background, and while Rooty is
-  speaking. `Stop speaking` (or "Hey Rooty, stop talking") ends a long answer.
-- 25 actions are recognised: open Home, Mods, Root, Tools, Developer Hub,
-  Settings or Rooty; new / clear conversation; stop; copy, read or repeat the
-  last answer; connect or disconnect ADB; check root; open or cancel the root
-  flow; open root apps; open the CPU governor; export diagnostics; check for
-  updates; open wireless settings; read device status; and help.
-- The same 25 actions work when typed in Chat: "open settings" or
-  "Hey Rooty, open settings" executes locally, and "stop" works mid-answer.
-  Questions still go to the model. The model receives the action list and is
-  told it cannot execute them, so it cannot claim to have done so.
-- Common phrasings work ("open the settings", "go to root", "show me the
-  status", "open the root flow", "stop talking"), but the phrase must start
-  with the action. "How do I open root?" is sent to the model instead of
-  navigating, and anything else after the wake phrase is a normal question.
-- Rooty reads answers aloud by default, whether the question was typed or
-  spoken. The speaker icon beside the Rooty chip is the master voice-output
-  switch: it also stops the current sentence and mutes action confirmations
-  (status, read, repeat).
-- Reading uses Android's system text-to-speech. Some Meta headsets ship with
-  TTS disabled by device configuration; HorizonX detects that within a few
-  seconds, shows a clear message instead of hanging on "Speaking…", and keeps
-  the written answer available.
-- The action catalogue is app-level only. Voice gets exactly the same
-  permissions as a tap: "open the root flow" only navigates to the flow, whose
-  connected gate and Start button still decide whether rooting begins, and no
-  spoken or model-generated text is ever executed as a shell command.
-- Rooty uses Android's `SpeechRecognizer`, so it needs a recognition service
-  and English support on the device; without one the UI says speech recognition
-  is unavailable and the typed chat still works. It is not an always-on hotword
-  service: nothing is recorded while the AI screen is closed or the app is in
-  the background. Audio handling is performed by the system recognition
-  provider, and replies use the system text-to-speech voice.
+through `FileProvider`. Credentials and ADB pairing keys are never included.
 
 ### Tools
 
@@ -272,7 +215,7 @@ on GitHub, and HorizonX does not poll GitHub for status.
 
 | Permission | Why |
 |---|---|
-| `INTERNET`, `ACCESS_NETWORK_STATE` | AI endpoint and GitHub releases |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | GitHub release checks |
 | `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` | mDNS discovery of on-device ADB |
 | `QUERY_ALL_PACKAGES` | package inspector and mod manager |
 | `REQUEST_INSTALL_PACKAGES` | user-initiated APK installation |
@@ -304,7 +247,6 @@ allowed and how an archive is classified:
 - `CpuRulesTest` — 12 tests (path validation, governor membership, frequency
   range and advertised-frequency checks, unchanged detection).
 - `ModRulesTest` — 7 tests (signing identity, SDK and ABI compatibility).
-- `MarkdownTest` — 7 tests (headings, fences, lists, quotes, unknown syntax).
 - `FridaCapsTest` — uid/capability parsing and privilege decisions.
 - `PayloadLayoutTest` — 5 tests (payload names, guard ordering, tmp-su rule
   drift, and the no-execution guarantee).
@@ -336,13 +278,7 @@ These are **not verified**:
 - the `/data/local/tmp/su` compatibility path against a real native root tool.
   The session/guard create it and `sh -n` accepts the scripts, but Quest Tools
   is closed-source and was not installed for this change;
-- Android installer, backup and restore flows;
-- the AI connection against OpenRouter's free models;
-- Audible Rooty replies on a headset. The attached Quest 3 reports Meta's TTS
-  as disabled by device configuration, so the UI's unavailable-voice path was
-  verified but no speech was produced; a phone or headset with a working TTS
-  engine still needs a listening check. Navigation was checked at the headset's
-  500 × 800 panel size.
+- Android installer, backup and restore flows.
 
 ## Changelog
 

@@ -65,6 +65,20 @@ fun StatusDot(color: Color, modifier: Modifier = Modifier) {
 }
 
 @Composable
+internal fun CapabilityNote(text: String, allowed: Boolean) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatusDot(color = if (allowed) OkGreen else ErrRed)
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
 fun SectionCard(
     title: String,
     subtitle: String? = null,

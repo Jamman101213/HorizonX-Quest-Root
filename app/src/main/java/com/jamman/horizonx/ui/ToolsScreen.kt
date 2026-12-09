@@ -639,18 +639,10 @@ private fun DiagnosticsPage(
             KeyValueRow("Android", device?.let { "${it.androidRelease} (API ${it.sdkInt})" } ?: "—")
             KeyValueRow("Root", if (rooted) "available" else "not available")
             KeyValueRow("ADB", if (adbState is AdbState.Connected) "connected" else "offline")
-            KeyValueRow(
-                "AI",
-                "${settings.aiModel} · key " + when {
-                    app.aiKeys.hasStoredKey() -> "stored"
-                    app.aiKeys.hasBuiltInKey() -> "built-in"
-                    else -> "absent"
-                },
-            )
             KeyValueRow("Operations", activity.size.toString())
             NoteBanner(
-                "The API key is never included. Logs are not uploaded automatically; the " +
-                    "report is written to this device and only leaves it when you share it.",
+                "Logs are not uploaded automatically; the report is written to this device " +
+                    "and only leaves it when you share it.",
                 NoteTone.INFO,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -668,7 +660,6 @@ private fun DiagnosticsPage(
                                 rooted = rooted,
                                 activity = activity,
                                 policies = policies,
-                                aiKeyPresent = app.aiKeys.hasKey(),
                             )
                             busy = false
                             lastPath = file?.absolutePath

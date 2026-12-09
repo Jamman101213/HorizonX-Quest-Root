@@ -5,6 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,13 +27,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Terminal
@@ -64,18 +66,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.jamman.horizonx.adb.AdbState
-import com.jamman.horizonx.ai.RootyAction
 import com.jamman.horizonx.core.DeviceInfo
 import com.jamman.horizonx.core.DiagnosticReport
 import com.jamman.horizonx.root.RootSession
-import com.jamman.horizonx.ui.AiScreen
 import com.jamman.horizonx.ui.AppsScreen
 import com.jamman.horizonx.ui.CpuScreen
 import com.jamman.horizonx.ui.Dest
 import com.jamman.horizonx.ui.DeveloperScreen
 import com.jamman.horizonx.ui.HomeScreen
+import com.jamman.horizonx.ui.HorizonXSplash
 import com.jamman.horizonx.ui.MagiskDoctorScreen
 import com.jamman.horizonx.ui.MagiskModulesScreen
 import com.jamman.horizonx.ui.ModsScreen
@@ -87,9 +89,9 @@ import com.jamman.horizonx.ui.RootbeerTheme
 import com.jamman.horizonx.ui.SettingsScreen
 import com.jamman.horizonx.ui.StatusDot
 import com.jamman.horizonx.ui.ToolsScreen
-import com.jamman.horizonx.ui.openMagiskApp
 import com.jamman.horizonx.ui.openWirelessSettings
 import com.jamman.horizonx.update.Updater
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** A sub-page opened from Root or Tools; the rail keeps the primary destination. */
@@ -130,6 +132,7 @@ class MainActivity : ComponentActivity() {
                 var pendingApps by remember {
                     mutableStateOf(intent?.getBooleanExtra("apps", false) == true)
                 }
+                var splashVisible by rememberSaveable { mutableStateOf(true) }
 
                 val rootAvailable = rootState.rooted || rootProbe?.available == true
 
@@ -143,6 +146,14 @@ class MainActivity : ComponentActivity() {
                         dest = Dest.APPS
                         sub = null
                     }
+                }
+
+                // Hold the animated mark for about a second, then fade into the
+                // Root screen. Initialization above runs concurrently; if it is
+                // already done the splash is simply a short placeholder.
+                LaunchedEffect(Unit) {
+                    delay(1100)
+                    splashVisible = false
                 }
 
                 LaunchedEffect(settings.autoConnect) {
@@ -198,7 +209,6 @@ class MainActivity : ComponentActivity() {
                             rooted = rootAvailable,
                             activity = app.activity.state.value,
                             policies = policies,
-                            aiKeyPresent = app.aiKeys.hasKey(),
                         )
                         if (file != null) {
                             DiagnosticReport.share(context, file)
@@ -214,8 +224,9 @@ class MainActivity : ComponentActivity() {
                     sub = null
                 }
 
-                BoxWithConstraints {
-                    Scaffold(
+                Box(Modifier.fillMaxSize()) {
+                    BoxWithConstraints {
+                        Scaffold(
                         containerColor = MaterialTheme.colorScheme.background,
                         snackbarHost = { SnackbarHost(snackbarHostState) },
                         topBar = {
@@ -228,30 +239,35 @@ class MainActivity : ComponentActivity() {
                                         Text(
                                             text = sub?.title ?: dest.label,
                                             fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
                                         )
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            modifier = Modifier.clickable {
-                                                dest = Dest.ROOT
-                                                sub = null
-                                            },
-                                        ) {
-                                            Text(
-                                                text = when {
-                                                    rootAvailable -> "ROOTED"
-                                                    rootState.phase == RootSession.Phase.ROOTING ->
-                                                        "ROOTING"
-                                                    else -> "LANTERN"
+                                        if (sub == null && dest == Dest.ROOT) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                modifier = Modifier.clickable {
+                                                    dest = Dest.ROOT
+                                                    sub = null
                                                 },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (rootAvailable) OkGreen
-                                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(
-                                                    horizontal = 8.dp,
-                                                    vertical = 3.dp,
-                                                ),
-                                            )
+                                            ) {
+                                                Text(
+                                                    text = when {
+                                                        rootAvailable -> "ROOTED"
+                                                        rootState.phase == RootSession.Phase.ROOTING ->
+                                                            "ROOTING"
+                                                        else -> "LANTERN"
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (rootAvailable) OkGreen
+                                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(
+                                                        horizontal = 8.dp,
+                                                        vertical = 3.dp,
+                                                    ),
+                                                )
+                                            }
                                         }
                                     }
                                 },
@@ -422,7 +438,6 @@ class MainActivity : ComponentActivity() {
                                     when (dest) {
                                         Dest.HOME -> HomeScreen(
                                             app = app,
-                                            settings = settings,
                                             adbState = adbState,
                                             rootState = rootState,
                                             updateState = updateState,
@@ -499,158 +514,6 @@ class MainActivity : ComponentActivity() {
                                             onOpenReleases = { app.updater.openReleases() },
                                             snackbarHostState = snackbarHostState,
                                         )
-                                        Dest.AI -> AiScreen(
-                                            app = app,
-                                            settings = settings,
-                                            onUpdate = { transform -> app.settings.update(transform) },
-                                            snackbarHostState = snackbarHostState,
-                                            onRootyAction = { action ->
-                                                when (action) {
-                                                    RootyAction.HOME -> {
-                                                        dest = Dest.HOME
-                                                        sub = null
-                                                        true
-                                                    }
-                                                    RootyAction.MODS -> {
-                                                        dest = Dest.MODS
-                                                        sub = null
-                                                        true
-                                                    }
-                                                    RootyAction.ROOT -> {
-                                                        dest = Dest.ROOT
-                                                        sub = null
-                                                        true
-                                                    }
-                                                    RootyAction.TOOLS -> {
-                                                        dest = Dest.TOOLS
-                                                        sub = null
-                                                        true
-                                                    }
-                                                    RootyAction.DEVELOPER -> {
-                                                        dest = Dest.DEV
-                                                        sub = null
-                                                        true
-                                                    }
-                                                    RootyAction.SETTINGS -> {
-                                                        dest = Dest.SETTINGS
-                                                        sub = null
-                                                        true
-                                                    }
-                                                    RootyAction.AI -> {
-                                                        dest = Dest.AI
-                                                        sub = null
-                                                        true
-                                                    }
-                                                    RootyAction.ROOT_APPS -> {
-                                                        dest = Dest.APPS
-                                                        sub = null
-                                                        true
-                                                    }
-                                                    RootyAction.CPU -> {
-                                                        dest = Dest.ROOT
-                                                        sub = Sub.CPU
-                                                        true
-                                                    }
-                                                    RootyAction.START_ROOT -> {
-                                                        // Open the flow only. Voice must not
-                                                        // bypass the screen's connected gate
-                                                        // or its Start button.
-                                                        dest = Dest.ROOT
-                                                        sub = null
-                                                        true
-                                                    }
-                                                    RootyAction.CANCEL_ROOT -> {
-                                                        app.rootSession.cancel()
-                                                        true
-                                                    }
-                                                    RootyAction.CONNECT_ADB -> {
-                                                        scope.launch {
-                                                            if (app.adb.connect() is AdbState.Connected) {
-                                                                app.rootSession.checkRootStatus()
-                                                            }
-                                                        }
-                                                        true
-                                                    }
-                                                    RootyAction.DISCONNECT_ADB -> {
-                                                        scope.launch { app.adb.disconnect() }
-                                                        true
-                                                    }
-                                                    RootyAction.CHECK_ROOT -> {
-                                                        scope.launch {
-                                                            app.probeRoot()
-                                                            app.rootSession.checkRootStatus()
-                                                        }
-                                                        true
-                                                    }
-                                                    RootyAction.DIAGNOSTICS -> {
-                                                        exportReport()
-                                                        true
-                                                    }
-                                                    RootyAction.CHECK_UPDATES -> {
-                                                        app.updater.check()
-                                                        true
-                                                    }
-                                                    RootyAction.WIRELESS_SETTINGS -> {
-                                                        openWirelessSettings(context)
-                                                        true
-                                                    }
-                                                    RootyAction.ROOT_SHELL -> {
-                                                        dest = Dest.TOOLS
-                                                        sub = Sub.ROOT_SHELL
-                                                        true
-                                                    }
-                                                    RootyAction.POWER_CONTROLS -> {
-                                                        dest = Dest.TOOLS
-                                                        sub = Sub.POWER
-                                                        true
-                                                    }
-                                                    RootyAction.MAGISK_DOCTOR -> {
-                                                        dest = Dest.TOOLS
-                                                        sub = Sub.MAGISK_DOCTOR
-                                                        true
-                                                    }
-                                                    RootyAction.MAGISK_MODULES -> {
-                                                        dest = Dest.TOOLS
-                                                        sub = Sub.MAGISK_MODULES
-                                                        true
-                                                    }
-                                                    RootyAction.RESTART_MAGISK -> {
-                                                        scope.launch {
-                                                            if (adbState !is AdbState.Connected) {
-                                                                snackbarHostState.showSnackbar(
-                                                                    "Connect wireless ADB first",
-                                                                )
-                                                                return@launch
-                                                            }
-                                                            val result = runCatching {
-                                                                app.adb.shell(
-                                                                    "MGR=\$(pm list packages 2>/dev/null | sed -n 's/^package://p' | grep -i magisk | head -n 1); " +
-                                                                        "[ -n \"\$MGR\" ] && am force-stop \"\$MGR\" && sleep 1 && " +
-                                                                        "monkey -p \"\$MGR\" -c android.intent.category.LAUNCHER 1"
-                                                                )
-                                                            }
-                                                            snackbarHostState.showSnackbar(
-                                                                if (result.getOrNull()?.exitCode == 0) {
-                                                                    "Restarted Magisk Manager"
-                                                                } else {
-                                                                    "Could not restart Magisk Manager"
-                                                                },
-                                                            )
-                                                        }
-                                                        true
-                                                    }
-                                                    RootyAction.OPEN_MAGISK -> {
-                                                        if (!openMagiskApp(context)) {
-                                                            scope.launch {
-                                                                snackbarHostState.showSnackbar("Magisk app is not installed.")
-                                                            }
-                                                        }
-                                                        true
-                                                    }
-                                                    else -> false
-                                                }
-                                            },
-                                        )
                                         Dest.DEV -> DeveloperScreen(
                                             app = app,
                                             snackbarHostState = snackbarHostState,
@@ -681,9 +544,6 @@ class MainActivity : ComponentActivity() {
                         var query by remember { mutableStateOf("") }
                         val items = remember {
                             listOf(
-                                Triple("Lantern Root", "Root exploit & wireless ADB", Icons.Rounded.Security) to {
-                                    dest = Dest.ROOT; sub = null
-                                },
                                 Triple("Magisk Doctor", "10-point health audit, 1-tap repair & Zygisk", Icons.Rounded.HealthAndSafety) to {
                                     dest = Dest.TOOLS; sub = Sub.MAGISK_DOCTOR
                                 },
@@ -695,9 +555,6 @@ class MainActivity : ComponentActivity() {
                                 },
                                 Triple("Power & Magisk", "Restart Magisk, soft reboot, supervisor", Icons.Rounded.PowerSettingsNew) to {
                                     dest = Dest.TOOLS; sub = Sub.POWER
-                                },
-                                Triple("Root Apps", "Manage Magisk superuser policies", Icons.Rounded.AdminPanelSettings) to {
-                                    dest = Dest.APPS; sub = null
                                 },
                                 Triple("CPU Governor", "Tune CPU min/max & governor", Icons.Rounded.Speed) to {
                                     dest = Dest.ROOT; sub = Sub.CPU
@@ -770,8 +627,16 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
+                    AnimatedVisibility(
+                        visible = splashVisible,
+                        enter = EnterTransition.None,
+                        exit = fadeOut(animationSpec = tween(450)),
+                    ) {
+                        HorizonXSplash(Modifier.fillMaxSize())
+                    }
                 }
             }
         }
     }
+}
 }
