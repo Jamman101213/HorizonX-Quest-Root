@@ -127,6 +127,9 @@ class RootSession(
         if (adb.state.value !is AdbState.Connected) return
         val probe = probeRoot()
         if (!probe.rooted) return
+        // Both backends skip session.sh on an already-rooted boot, so make
+        // sure the manager is present before reporting root as ready.
+        ensureMagiskManagerInstalled()
         if (probe.viaDaemon) {
             log("OK", "Root is already active for this boot · uid-0 daemon · ${probe.mode}")
             _state.update {
@@ -371,7 +374,7 @@ class RootSession(
             if (attempt % 10 == 0) {
                 _state.update {
                     it.copy(
-                        progress = "Waiting for ADB after the soft reboot " +
+                        progress = "Waiting for ADB after the framework restart " +
                             "(${attempt * (AFTER_REBOOT_DELAY_MS / 1000L).toInt()}s)…"
                     )
                 }
@@ -457,11 +460,14 @@ class RootSession(
                     adb.shell("getprop ro.build.version.incremental 2>/dev/null").output.trim()
                 }.getOrDefault("")
                 log("INFO", "Device kernel: ${kernelRelease.ifBlank { "?" }} · OS build: ${osBuild.ifBlank { "?" }}")
-                if (isPatchedBuild(target.codename, osBuild)) {
+                val patchedBuild = isPatchedBuild(target.codename, osBuild)
+                val patchedKernel = isPatchedKernel(kernelRelease)
+                if (patchedBuild || patchedKernel) {
                     throw RootFailure(
-                        "Unsupported patched firmware detected (${target.device}, build $osBuild, " +
-                            "kernel ${kernelRelease.ifBlank { "?" }}). Meta patched CVE-2026-98260 " +
-                            "in this update; Lantern cannot safely root it."
+                        "Unsupported patched firmware detected (${target.device}, build " +
+                            "${osBuild.ifBlank { "?" }}, kernel ${kernelRelease.ifBlank { "?" }}). " +
+                            "Meta patched CVE-2026-98260 by cleaning POSIX CPU timers before " +
+                            "exec_mmap(); Lantern cannot safely root this build."
                     )
                 }
                 val allowedKernels = supportedKernels(target.codename)
@@ -589,7 +595,12 @@ class RootSession(
             }
             if (result.isNotBlank()) result.lineSequence().forEach { log("INFO", it) }
 
-            var softRebooted = false
+            // Root is live. Make sure the bundled Magisk manager is installed
+            // before the UI offers to open it; the payload usually does this,
+            // but the fallback daemon path and already-rooted boots skip it.
+            val magiskPkg = ensureMagiskManagerInstalled()
+
+            var frameworkRestarted = false
             if (probe.viaDaemon) {
                 log(
                     "WARN",
@@ -617,58 +628,12 @@ class RootSession(
 
                 val liveSettings = settings.state.value
                 val sessionRestartedZygote = result.contains("zygote_restarted=1")
-                val wantSoftReboot = liveSettings.softReboot && !alreadyRooted && !sessionRestartedZygote
-                val magiskPkg = detectMagiskPackage()
-                if (wantSoftReboot || liveSettings.openMagisk) {
+                if (liveSettings.openMagisk && magiskPkg != null) {
                     runCatching {
-                        stageMagiskLauncher(magiskPkg, if (wantSoftReboot) 12 else 1)
+                        stageMagiskLauncher(magiskPkg, 1)
                     }.onFailure { err ->
                         log("WARN", "Could not stage Magisk launcher: ${err.message ?: err.javaClass.simpleName}")
                     }
-                }
-
-                if (wantSoftReboot) {
-                    // A zygote restart is the point where a fragile magiskd
-                    // dies. Make sure the uid-0 daemon is answering first, so
-                    // root survives even if Magisk does not come back.
-                    val spare = runCatching {
-                        adb.shell(
-                            "timeout -k 2 8 /data/local/tmp/rb_su -c 'id -u' 2>/dev/null"
-                        ).output.trim()
-                    }.getOrDefault("")
-                    if (spare == "0") {
-                        log("OK", "uid-0 spare daemon is up before the soft reboot")
-                    } else {
-                        log(
-                            "WARN",
-                            "uid-0 spare daemon did not answer before the soft reboot; " +
-                                "root may not survive the zygote reload"
-                        )
-                    }
-                    _state.update { it.copy(progress = "Soft rebooting (zygote)…") }
-                    if (magiskPkg != null) {
-                        log("EXEC", "Arming the Magisk launcher for after the reload")
-                        runCatching {
-                            adb.shell(
-                                "timeout -k 2 10 su -c 'setsid /data/local/tmp/rootbeer_open_magisk.sh " +
-                                    ">/data/local/tmp/rootbeer_open_magisk.log 2>&1 < /dev/null &'"
-                            )
-                        }
-                    }
-                    log("WARN", "Soft reboot: restarting zygote — the headset UI will reload")
-                    delay(2000)
-                    val restart = runCatching {
-                        adb.shell(
-                            "timeout -k 2 15 su -c 'setprop ctl.restart zygote' 2>&1"
-                        ).output.trim()
-                    }.getOrDefault("")
-                    if (restart.isNotBlank()) log("INFO", restart)
-                    log("INFO", "Zygote restart requested. Magisk opens when the UI is back.")
-                    softRebooted = true
-                } else if (sessionRestartedZygote) {
-                    log("INFO", "Session already restarted zygote to recover system_server")
-                    softRebooted = true
-                } else if (liveSettings.openMagisk && magiskPkg != null) {
                     log("EXEC", "Opening Magisk")
                     runCatching {
                         adb.shell(
@@ -679,14 +644,20 @@ class RootSession(
                         log("WARN", "Could not open Magisk automatically: ${err.message ?: err.javaClass.simpleName}")
                     }
                 }
+                if (sessionRestartedZygote) {
+                    // session.sh restarted zygote itself to recover system_server;
+                    // wait for the framework to come back before reporting success.
+                    log("INFO", "Session already restarted zygote to recover system_server")
+                    frameworkRestarted = true
+                }
             }
 
-            val finalProbe = if (softRebooted) {
-                log("INFO", "Waiting for ADB and root after the soft reboot…")
+            val finalProbe = if (frameworkRestarted) {
+                log("INFO", "Waiting for ADB and root after the framework restart…")
                 val after = waitForRootAfterReboot()
                 if (!after.rooted) {
                     throw RootFailure(
-                        "Soft reboot finished but root did not come back: " +
+                        "Framework restart finished but root did not come back: " +
                             "magiskd='${after.magiskd.ifBlank { "none" }}', " +
                             "su uid='${after.suUid.ifBlank { "none" }}', " +
                             "daemon='${after.daemonUid.ifBlank { "none" }}'. " +
@@ -696,17 +667,17 @@ class RootSession(
                 if (after.viaDaemon) {
                     log(
                         "WARN",
-                        "Magisk did not survive the soft reboot; root is active through " +
+                        "Magisk did not survive the framework restart; root is active through " +
                             "the uid-0 daemon."
                     )
                     _state.update {
                         it.copy(
                             rooted = true,
-                            detail = "uid 0 · HorizonX daemon (after soft reboot)",
+                            detail = "uid 0 · HorizonX daemon (after framework restart)",
                         )
                     }
                 } else {
-                    log("OK", "Root active after soft reboot · magiskd ${after.magiskd.ifBlank { "?" }}")
+                    log("OK", "Root active after framework restart · magiskd ${after.magiskd.ifBlank { "?" }}")
                     _state.update {
                         it.copy(
                             rooted = true,
@@ -731,7 +702,7 @@ class RootSession(
             activity?.record(
                 "ROOT",
                 if (finalProbe.viaDaemon) "Root active (daemon)" else "Root active (Magisk)",
-                if (softRebooted) "Verified after soft reboot" else "SELinux ${finalProbe.mode}",
+                if (frameworkRestarted) "Verified after framework restart" else "SELinux ${finalProbe.mode}",
                 ok = true,
             )
         } catch (c: CancellationException) {
@@ -1195,15 +1166,164 @@ class RootSession(
         return names.map { File(dir, it) }.filter { it.isFile }
     }
 
-    private suspend fun detectMagiskPackage(): String? {
-        val packages = adb.shell("pm list packages 2>/dev/null").output
+    /**
+     * Ensures the bundled Magisk manager package is installed once root is
+     * live. session.sh installs it during a normal exploit run, but the
+     * fallback-daemon path and an already-rooted boot skip that script.
+     * Best-effort: a failure here must not turn working root into a failed
+     * session.
+     */
+    private suspend fun ensureMagiskManagerInstalled(): String? = runCatching {
+        val installed = detectMagiskPackage()
+        if (installed != null) {
+            return@runCatching ensureMagiskManagerVisible(installed)
+        }
+
+        log("INFO", "Magisk manager is not installed; installing the bundled APK")
+        val apk = stageMagiskApk()
+        val remote = "/data/local/tmp/singularity-Magisk.apk"
+        adb.push(apk, remote)
+        adb.shell("chmod 644 $remote")
+
+        // Prefer the plain shell install; fall back to Magisk su and then the
+        // uid-0 daemon so this also works on CAPS_LIMITED boots.
+        val attempts = listOf(
+            "pm install -r -g $remote",
+            "su -c 'pm install -r -g $remote'",
+            "/data/local/tmp/rb_su -c 'pm install -r -g $remote'",
+        )
+        for (command in attempts) {
+            val result = runCatching {
+                adb.shell(
+                    "timeout -k 2 120 $command 2>&1",
+                    timeoutMs = 150_000L,
+                ).output.trim()
+            }.getOrElse { error ->
+                log(
+                    "WARN",
+                    "Magisk manager install could not run: " +
+                        (error.message ?: error.javaClass.simpleName)
+                )
+                ""
+            }
+            val pkg = detectMagiskPackage()
+            if (pkg != null) {
+                return@runCatching ensureMagiskManagerVisible(pkg)
+            }
+            if (result.isNotBlank()) {
+                log("WARN", "Magisk manager install output: ${result.lineSequence().last()}")
+            }
+        }
+        log("WARN", "Could not install the bundled Magisk manager automatically")
+        null
+    }.getOrElse { error ->
+        log(
+            "WARN",
+            "Magisk manager check failed: " + (error.message ?: error.javaClass.simpleName)
+        )
+        null
+    }
+
+    /** Extracts just the bundled manager APK, independent of stagePayload(). */
+    private fun stageMagiskApk(): File {
+        val dir = File(context.filesDir, "payload")
+        val apk = File(dir, "singularity-Magisk.apk")
+        if (apk.isFile && apk.length() > 0L) return apk
+        dir.mkdirs()
+        val tmp = File(dir, "singularity-Magisk.apk.tmp")
+        context.assets.open("payload/singularity-Magisk.apk").use { input ->
+            tmp.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!tmp.renameTo(apk)) {
+            apk.delete()
+            if (!tmp.renameTo(apk)) throw RootFailure("Could not stage the bundled Magisk APK")
+        }
+        return apk
+    }
+
+    private data class MagiskInstall(val pkg: String, val hidden: Boolean)
+
+    private suspend fun detectMagiskPackage(): MagiskInstall? {
+        // Quest can hide an app from the library with `pm hide`, which makes
+        // the plain `pm list packages` output and `pm path` omit it even
+        // though the APK is installed. Include hidden entries, then confirm
+        // that user 0 actually has the package installed (so an uninstalled
+        // package whose data was kept is not mistaken for a live manager).
+        val listed = adb.shell("pm list packages -u 2>/dev/null").output
             .lineSequence()
             .map { it.removePrefix("package:").trim() }
             .filter { it.contains("magisk", ignoreCase = true) }
             .toList()
-        return listOf("com.singularity.magisk", "com.topjohnwu.magisk")
-            .firstOrNull { it in packages }
-            ?: packages.firstOrNull()
+        val ordered = (listOf("com.singularity.magisk", "com.topjohnwu.magisk") + listed)
+            .distinct()
+            .filter { it.isNotBlank() && it in listed }
+        for (pkg in ordered) {
+            val dump = runCatching {
+                adb.shell("dumpsys package $pkg 2>/dev/null").output
+            }.getOrDefault("")
+            if (!dump.contains("Package [$pkg]")) continue
+            val user0 = dump.lineSequence()
+                .map { it.trimStart() }
+                .firstOrNull { it.startsWith("User 0:") && it.contains("installed=true") }
+                ?: continue
+            return MagiskInstall(pkg, hidden = user0.contains("hidden=true"))
+        }
+        return null
+    }
+
+    /**
+     * A manager that is installed but hidden cannot be resolved by `am start`,
+     * so the post-root launcher would retry for minutes and never open it.
+     * Unhide it with the live root backend; if that fails, skip the automatic
+     * open instead of spamming a broken launch loop.
+     */
+    private suspend fun ensureMagiskManagerVisible(install: MagiskInstall): String? {
+        if (!install.hidden) {
+            log("OK", "Magisk manager installed · ${install.pkg}")
+            return install.pkg
+        }
+
+        log(
+            "WARN",
+            "Magisk manager ${install.pkg} is installed but hidden from the library; unhiding it"
+        )
+        val commands = listOf(
+            "pm unhide --user 0 ${install.pkg}",
+            "su -c 'pm unhide --user 0 ${install.pkg}'",
+            "/data/local/tmp/rb_su -c 'pm unhide --user 0 ${install.pkg}'",
+        )
+        for (command in commands) {
+            val result = runCatching {
+                adb.shell(
+                    "timeout -k 2 30 $command 2>&1",
+                    timeoutMs = 40_000L,
+                )
+            }.getOrElse { error ->
+                log(
+                    "WARN",
+                    "Magisk manager unhide could not run: " +
+                        (error.message ?: error.javaClass.simpleName)
+                )
+                null
+            }
+            val current = detectMagiskPackage()
+            if (current != null && !current.hidden) {
+                log("OK", "Magisk manager visible · ${current.pkg}")
+                return current.pkg
+            }
+            val detail = result?.output
+                ?.lineSequence()
+                ?.lastOrNull { it.isNotBlank() }
+            if (!detail.isNullOrBlank()) {
+                log("WARN", "Magisk manager unhide output: $detail")
+            }
+        }
+        log(
+            "WARN",
+            "Magisk manager is still hidden; skipping the automatic open. " +
+                "Unhide it from the headset's app settings or reinstall it."
+        )
+        return null
     }
 
     private suspend fun stageMagiskLauncher(pkg: String?, delaySeconds: Int) {
@@ -1346,14 +1466,22 @@ class RootSession(
         val SUPPORTED_KERNELS = setOf(
             "5.10.252-g6deb404545b9",
             "5.10.252-g5f77d6a0d7d3",
+        )
+
+        /**
+         * The 3da5 kernel shipped in the December 3 builds, but its
+         * begin_new_exec() runs posix_cpu_timers_exit()/exit_itimers() before
+         * exec_mmap(). That is Meta's fix for CVE-2026-98260, so the stale
+         * timer behind Lantern's rb_erase primitive can no longer survive a
+         * failed exec. Block it by kernel as well as by build number.
+         */
+        private val PATCHED_KERNELS = setOf(
             "5.10.252-g3da587732ff5",
         )
 
         /**
          * Kernel profiles are device-specific: the Quest 3 and Quest 3S share
-         * a kernel family but not symbol addresses. The 3da5 profile is only
-         * for Quest 3S build 4183210022500610 (December 3), whose vmlinux was
-         * verified to match the existing panther addresses.
+         * a kernel family but not symbol addresses.
          */
         private val QUEST3_KERNELS = setOf(
             "5.10.252-g6deb404545b9",
@@ -1362,7 +1490,6 @@ class RootSession(
         private val QUEST3S_KERNELS = setOf(
             "5.10.252-g6deb404545b9",
             "5.10.252-g5f77d6a0d7d3",
-            "5.10.252-g3da587732ff5",
         )
 
         fun supportedKernels(device: String): Set<String> = when (
@@ -1376,17 +1503,23 @@ class RootSession(
         fun isKernelSupported(device: String, kernel: String): Boolean =
             kernel.trim() in supportedKernels(device)
 
-        /** First patched build for Quest 3. Builds at or above this are blocked. */
-        const val PATCHED_QUEST3_BUILD = 53145330037100520L
+        fun isPatchedKernel(kernel: String): Boolean =
+            kernel.trim() in PATCHED_KERNELS
 
-        /** First patched build for Quest 3S. Builds at or above this are blocked. */
-        const val PATCHED_QUEST3S_BUILD = 4183210024500610L
+        /**
+         * First patched build for Quest 3. The December 3 g3da build already
+         * contains the exec timer-cleanup fix, so it is the first blocked build.
+         */
+        const val PATCHED_QUEST3_BUILD = 53145330034700520L
+
+        /** First patched build for Quest 3S; same December 3 g3da kernel. */
+        const val PATCHED_QUEST3S_BUILD = 4183210022500610L
 
         /**
          * Build numbers are monotonic per device, so compare against the
          * device's first patched build instead of an exact list. This also
-         * blocks future updates. The December 3rd build predates the patch
-         * and stays allowed.
+         * blocks future updates. The December 3 builds are the first g3da
+         * builds and are blocked.
          */
         fun isPatchedBuild(device: String, osBuild: String): Boolean {
             val build = osBuild.trim().toLongOrNull() ?: return false

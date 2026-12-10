@@ -19,7 +19,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.AlertDialog
@@ -270,7 +269,7 @@ fun PowerControlsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf<String?>(null) }
-    var confirmAction by remember { mutableStateOf<String?>(null) }
+    var confirmReboot by remember { mutableStateOf(false) }
     var guardPid by remember { mutableStateOf("") }
     var guardLog by remember { mutableStateOf("") }
     var refreshTick by remember { mutableStateOf(0) }
@@ -338,16 +337,10 @@ fun PowerControlsScreen(
                 },
             )
             ActionRow(
-                title = "Soft reboot (restart zygote)",
-                subtitle = "Reloads the VR UI and framework while keeping runtime root active.",
-                icon = Icons.Rounded.RestartAlt,
-                onClick = { confirmAction = "soft_reboot" },
-            )
-            ActionRow(
                 title = "Full reboot headset",
                 subtitle = "Cleanly restarts the headset (clears runtime root until next session).",
                 icon = Icons.Rounded.PowerSettingsNew,
-                onClick = { confirmAction = "reboot" },
+                onClick = { confirmReboot = true },
             )
         }
 
@@ -400,48 +393,38 @@ fun PowerControlsScreen(
         Spacer(Modifier.size(16.dp))
     }
 
-    val pending = confirmAction
-    if (pending != null) {
-        val isFull = pending == "reboot"
+    if (confirmReboot) {
         AlertDialog(
-            onDismissRequest = { confirmAction = null },
-            title = { Text(if (isFull) "Reboot headset?" else "Soft reboot (restart zygote)?") },
+            onDismissRequest = { confirmReboot = false },
+            title = { Text("Reboot headset?") },
             text = {
                 Text(
-                    if (isFull) {
-                        "This performs a full headset reboot. Runtime root will need to be re-run after startup."
-                    } else {
-                        "This restarts Android's zygote process. The VR UI will reload for ~20–40 seconds."
-                    }
+                    "This performs a full headset reboot. Runtime root will need to be re-run after startup."
                 )
             },
             confirmButton = {
                 Button(
-                    colors = if (isFull) {
-                        ButtonDefaults.buttonColors(containerColor = ErrRed)
-                    } else {
-                        ButtonDefaults.buttonColors()
-                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrRed),
                     onClick = {
-                        confirmAction = null
+                        confirmReboot = false
                         scope.launch {
-                            val cmd = if (isFull) "svc power reboot || reboot" else "setprop ctl.restart zygote"
-                            val res = RootOps.runAsRoot(cmd, timeoutMs = 10_000, adb = app.adb)
-                            if (res == null) {
-                                snackbarHostState.showSnackbar("Root is required for this action.")
-                            } else {
-                                snackbarHostState.showSnackbar(
-                                    if (isFull) "Reboot requested" else "Soft reboot requested"
-                                )
-                            }
+                            val res = RootOps.runAsRoot(
+                                "svc power reboot || reboot",
+                                timeoutMs = 10_000,
+                                adb = app.adb,
+                            )
+                            snackbarHostState.showSnackbar(
+                                if (res == null) "Root is required for this action."
+                                else "Reboot requested"
+                            )
                         }
                     },
                 ) {
-                    Text(if (isFull) "Reboot" else "Soft reboot")
+                    Text("Reboot")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmAction = null }) { Text("Cancel") }
+                TextButton(onClick = { confirmReboot = false }) { Text("Cancel") }
             },
         )
     }

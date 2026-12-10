@@ -174,7 +174,7 @@ fun MagiskDoctorScreen(
                 )
                 SettingRow(
                     title = "Enable Zygisk",
-                    description = "Persists settings.zygisk in magisk.db. Takes effect after a soft reboot or next root session.",
+                    description = "Persists settings.zygisk in magisk.db. Takes effect on the next root session.",
                 ) {
                     Switch(
                         checked = current.zygiskEnabled,
@@ -187,8 +187,8 @@ fun MagiskDoctorScreen(
                                 res.onSuccess {
                                     refreshTick++
                                     snackbarHostState.showSnackbar(
-                                        if (want) "Zygisk enabled (soft reboot to apply)"
-                                        else "Zygisk disabled (soft reboot to apply)"
+                                        if (want) "Zygisk enabled (applies next root session)"
+                                        else "Zygisk disabled (applies next root session)"
                                     )
                                 }.onFailure { err ->
                                     snackbarHostState.showSnackbar(err.message ?: "Could not update Zygisk")
@@ -288,7 +288,7 @@ fun MagiskModulesScreen(
         BeerCard {
             CardHeader(
                 title = "Magisk Modules",
-                subtitle = "Installed modules under /data/adb/modules. Changes apply after a soft reboot.",
+                subtitle = "Installed modules under /data/adb/modules. Changes apply after a reboot.",
                 icon = Icons.Rounded.Extension,
                 trailing = {
                     if (loading) {

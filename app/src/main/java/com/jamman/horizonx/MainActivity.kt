@@ -538,7 +538,7 @@ class MainActivity : ComponentActivity() {
                                 Triple("Root Shell", "Run commands as root or ADB shell", Icons.Rounded.Terminal) to {
                                     dest = Dest.TOOLS; sub = null; toolsFocus = ToolsSection.ROOT_SHELL
                                 },
-                                Triple("Power & Magisk", "Restart Magisk, soft reboot, supervisor", Icons.Rounded.PowerSettingsNew) to {
+                                Triple("Power & Magisk", "Restart Magisk, supervisor, reboot", Icons.Rounded.PowerSettingsNew) to {
                                     dest = Dest.TOOLS; sub = null; toolsFocus = ToolsSection.POWER
                                 },
                                 Triple("Frida Server Doctor", "7-check Frida audit, port 27042, 1-tap repair", Icons.Rounded.BugReport) to {

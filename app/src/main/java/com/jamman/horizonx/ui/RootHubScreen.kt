@@ -214,15 +214,6 @@ fun RootHubScreen(
                 onSelect = { payload -> onUpdate { it.copy(rootPayload = payload) } },
             )
             SettingRow(
-                title = "Soft reboot after root",
-                description = "Restart zygote so the headset UI reloads, then open Magisk.",
-            ) {
-                Switch(
-                    checked = settings.softReboot,
-                    onCheckedChange = { checked -> onUpdate { it.copy(softReboot = checked) } },
-                )
-            }
-            SettingRow(
                 title = "Open Magisk",
                 description = "Launch the manager after the session finishes.",
             ) {

@@ -70,7 +70,6 @@ data class AppSettings(
     val adbPort: Int = 5555,
     val useMdns: Boolean = true,
     val autoConnect: Boolean = true,
-    val softReboot: Boolean = true,
     val openMagisk: Boolean = true,
     val keepScreenOn: Boolean = true,
     val rootPayload: RootPayload = RootPayload.AUTO,
@@ -129,7 +128,6 @@ class SettingsStore(context: Context) {
             adbPort = prefs.getInt("adb_port", 5555).coerceIn(1, 65535),
             useMdns = prefs.getBoolean("use_mdns", true),
             autoConnect = prefs.getBoolean("auto_connect", true),
-            softReboot = prefs.getBoolean("soft_reboot", true),
             openMagisk = prefs.getBoolean("open_magisk", true),
             keepScreenOn = prefs.getBoolean("keep_screen_on", true),
             rootPayload = enum("root_payload", RootPayload.AUTO),
@@ -158,7 +156,6 @@ class SettingsStore(context: Context) {
             .putInt("adb_port", s.adbPort)
             .putBoolean("use_mdns", s.useMdns)
             .putBoolean("auto_connect", s.autoConnect)
-            .putBoolean("soft_reboot", s.softReboot)
             .putBoolean("open_magisk", s.openMagisk)
             .putBoolean("keep_screen_on", s.keepScreenOn)
             .putString("root_payload", s.rootPayload.name)

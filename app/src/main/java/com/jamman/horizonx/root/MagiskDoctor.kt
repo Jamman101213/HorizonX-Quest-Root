@@ -194,8 +194,9 @@ class MagiskDoctor(
 
         val mirrorMatches = mirrorId.isNotBlank() && daemonId.isNotBlank() && mirrorId == daemonId
 
-        val kernelSupported = RootSession.isKernelSupported(dev, kernel) &&
-            !RootSession.isPatchedBuild(dev, osBuild)
+        val patchedFirmware = RootSession.isPatchedBuild(dev, osBuild) ||
+            RootSession.isPatchedKernel(kernel)
+        val kernelSupported = RootSession.isKernelSupported(dev, kernel) && !patchedFirmware
         val deviceSupported = dev == "eureka" || dev == "panther"
         val deviceLabel = when (dev) {
             "eureka" -> "Quest 3 (eureka)"
@@ -209,8 +210,9 @@ class MagiskDoctor(
                 title = "Kernel & firmware profile",
                 value = if (kernel.isNotBlank()) kernel else "unknown",
                 detail = when {
-                    RootSession.isPatchedBuild(dev, osBuild) ->
-                        "$deviceLabel build $osBuild has patched firmware; Lantern cannot root it."
+                    patchedFirmware ->
+                        "$deviceLabel build ${osBuild.ifBlank { "?" }} / kernel " +
+                            "${kernel.ifBlank { "?" }} has patched firmware; Lantern cannot root it."
                     !deviceSupported ->
                         "Device '$deviceLabel' is not Quest 3 (eureka) or Quest 3S (panther)."
                     kernelSupported ->
@@ -514,7 +516,7 @@ class MagiskDoctor(
             if (confirmed != flag.toString()) {
                 error("Could not update Zygisk setting: ${out.trim().ifBlank { "no response" }}")
             }
-            log?.record("ROOT", "Zygisk ${if (enabled) "enabled" else "disabled"}", "Takes effect on next soft reboot / root run")
+            log?.record("ROOT", "Zygisk ${if (enabled) "enabled" else "disabled"}", "Takes effect on next root run")
             enabled
         }
     }
@@ -555,7 +557,7 @@ class MagiskDoctor(
             }
             val res = adb.shell("timeout -k 2 10 $rootPrefix '$cmd' 2>&1")
             if (res.exitCode != 0) error(res.output.ifBlank { "exit ${res.exitCode}" })
-            log?.record("ROOT", "Module $id ${if (enabled) "enabled" else "disabled"}", "Reboot or soft reboot to apply")
+            log?.record("ROOT", "Module $id ${if (enabled) "enabled" else "disabled"}", "Reboot to apply")
             Unit
         }
     }

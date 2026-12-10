@@ -1,5 +1,54 @@
 # HorizonX changelog
 
+> **Correction (v1.0.0.3):** The December 3 `5.10.252-g3da587732ff5` builds are
+> patched and are now blocked. The v1.0.0.1/v1.0.0.2 entries below describe the
+> earlier, incorrect allowlist.
+
+## v1.0.0.3 — root-flow cleanup and g3da patched-build gate (versionCode 4)
+
+- **December 3 and newer g3da builds are blocked, not rooted.** The December 3
+  update shipped kernel `5.10.252-g3da587732ff5` on both headsets. Static
+  analysis of the Quest 3 and Quest 3S vmlinux shows `begin_new_exec()` calls
+  `posix_cpu_timers_exit()`, `exit_itimers()` and `flush_itimer_signals()`
+  immediately after `de_thread()` and before `exec_mmap()`. The 6deb/5f77
+  kernels run that cleanup only after a successful `exec_mmap()`, which is the
+  window CVE-2026-98260 needs. A failed exec on g3da therefore leaves no stale
+  queued timer and the rb_erase primitive cannot run. This corrects the
+  earlier 1.0.0.2/1.0.0.3 claim that the December 3 build was rootable. The
+  December 7 Quest 3 OTA (`53145330037100520`) uses the same g3da kernel and
+  the same fixed ordering.
+- **Patched-build gate lowered.** Quest 3 builds `53145330034700520` and newer,
+  and Quest 3S builds `4183210022500610` and newer, are now blocked. The g3da
+  kernel is also blocked directly, so an unreadable build string cannot let a
+  patched headset through. The older 6deb and 5f77 kernels remain supported on
+  both headsets.
+- **Payloads unchanged and device-exclusive.** `Lantern-3` and `Lantern-3s`
+  still refuse the other headset. The g3da address profiles remain in the
+  binaries but are unreachable through the app because the firmware gate blocks
+  them before staging.
+- **Cred writes are verified before waking the child.** A plant "burst hit"
+  only proves the victim slab was reclaimed, not that the erase actually ran;
+  a Quest 3S run hit the slab but woke the child at uid 2000. After every plant
+  the payload now reads the blocked child's live `/proc/<pid>/status` `Uid`
+  line and retries until `uid` (then `euid`) really reads 0. The stale
+  `CRED_UID_OFF` diagnostic constant was corrected to the verified `uid @4`
+  layout. The retry was exercised on an attached Quest 3 (5f77) on 2026-12-09:
+  plant 1 read `real=0 eff=2000`, plant 2 read `real=0 eff=0`, and the root
+  shell ran.
+- **Magisk manager is installed automatically.** Once root is live, the app
+  checks for `com.singularity.magisk` and installs the bundled
+  `singularity-Magisk.apk` if it is missing, trying the plain shell installer,
+  then Magisk `su`, then the uid-0 daemon. This covers the fallback-daemon and
+  already-rooted paths that skip `session.sh`. A manager that is installed but
+  hidden from the Quest library is detected, and the app attempts to unhide it
+  with the live root backend before the automatic open.
+- **Soft reboot is gone.** The Settings toggle, the Root → Power action and
+  its confirmation dialog, and all related copy were removed. The app now
+  offers only a full headset reboot; the internal wait used when `session.sh`
+  restarts zygote to recover system_server is unchanged.
+- Prepared as versionCode 4 with the same package and signing key as 1.0.0.2,
+  so existing installs update in place.
+
 ## v1.0.0.2 — Quest 3S December 3 kernel support (versionCode 3, tag 1.0.0.2)
 
 - **Quest 3S build `4183210022500610` can root again.** The December 3 update

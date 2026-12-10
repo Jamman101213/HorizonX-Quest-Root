@@ -90,7 +90,7 @@ enum class ToolsSection(
     MAGISK_DOCTOR("Magisk Doctor", "10-point root & Magisk health audit, 1-tap repair, Zygisk", Icons.Rounded.HealthAndSafety),
     MAGISK_MODULES("Magisk Modules", "Enable, disable, or mark modules for removal", Icons.Rounded.Extension),
     ROOT_SHELL("Root shell", "Run root or ADB shell commands with 1-tap presets", Icons.Rounded.Terminal),
-    POWER("Power & Magisk controls", "Restart Magisk, soft reboot, and inspect guard.sh", Icons.Rounded.PowerSettingsNew),
+    POWER("Power & Magisk controls", "Restart Magisk, reboot, and inspect guard.sh", Icons.Rounded.PowerSettingsNew),
     FRIDA_DOCTOR("Frida Server Doctor", "7-check Frida audit, port 27042, 1-tap repair, target PIDs", Icons.Rounded.BugReport),
     FRIDA_SERVER("Frida server", "Install, start, stop, and uninstall a user-supplied server", Icons.Rounded.BugReport),
     MONITOR("Live System Monitor", "Battery, thermals, RAM, uptime, and top processes", Icons.Rounded.Memory),

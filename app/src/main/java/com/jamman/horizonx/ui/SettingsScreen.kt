@@ -223,19 +223,8 @@ fun SettingsScreen(
                 onSelect = { payload -> onUpdate { it.copy(rootPayload = payload) } },
             )
             SettingRow(
-                title = "Soft reboot after root",
-                description = "Restarts zygote so the headset UI reloads, then opens Magisk. " +
-                    "V1.11 starts and verifies a uid-0 daemon first, so root survives even if " +
-                    "Magisk does not come back.",
-            ) {
-                Switch(
-                    checked = settings.softReboot,
-                    onCheckedChange = { checked -> onUpdate { it.copy(softReboot = checked) } },
-                )
-            }
-            SettingRow(
                 title = "Open Magisk",
-                description = "Launch the Magisk manager after root (and after the soft reboot).",
+                description = "Launch the Magisk manager after root.",
             ) {
                 Switch(
                     checked = settings.openMagisk,

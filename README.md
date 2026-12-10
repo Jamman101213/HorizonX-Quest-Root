@@ -1,4 +1,4 @@
-# HorizonX v1.0.0.2
+# HorizonX v1.0.0.3
 
 HorizonX is an Android and Meta Quest toolkit: root management, reversible CPU
 control, authorised Frida debugging, package and mod management, diagnostics
@@ -7,21 +7,21 @@ and developer tooling.
 The app source lives at the repository root. Lantern remains the root payload
 and is still selectable in the root flow.
 
-- Version: `1.0.0.2` (`versionCode` 3)
+- Version: `1.0.0.3` (`versionCode` 4)
 - Package: `com.jamman.horizonx`
 - Repository: `github.com/Jamman101213/HorizonX-Quest-Root`
 - minSdk 30, targetSdk 34, compileSdk 34
 - Kotlin 2.2, Jetpack Compose (Material 3), AGP 9
 
-## Installing 1.0.0.2
+## Installing 1.0.0.3
 
 1.0 was a clean break: it uses the `com.jamman.horizonx` package and a new
 release signing key. Uninstall any older Rootbeer or HorizonX build before
-installing `HorizonX-1.0.0.2.apk`. Android stores wireless-ADB authorisation per
+installing `HorizonX-1.0.0.3.apk`. Android stores wireless-ADB authorisation per
 installation, so approve the new pairing prompt on first launch.
 
-Installs already on 1.0.x can update in place: 1.0.0.2 keeps the same package
-and signing key, with versionCode 3.
+Installs already on 1.0.x can update in place: 1.0.0.3 keeps the same package
+and signing key, with versionCode 4.
 
 ## Design
 
@@ -83,19 +83,23 @@ Two payloads ship in `assets/payload`: `Lantern-3` for the Quest 3 and
 behaviour) exposes Auto / Lantern-3 / Lantern-3s; a manual choice that
 contradicts the reported codename is rejected before anything is pushed, and
 the binary itself refuses to run on the other headset (`TARGET_MISMATCH`).
-The gate is the kernel release, not the OS incremental. Quest 3 accepts
-`5.10.252-g6deb404545b9` and `5.10.252-g5f77d6a0d7d3`; Quest 3S accepts those
-two plus `5.10.252-g3da587732ff5` from the December 3 build
-`4183210022500610`. Each profile was read from its own vmlinux, and the three
-image addresses (`do_timer_create`, `selinux_state`,
-`sysctl_perf_event_paranoid`) are identical within a device, so one payload per
-device covers all of its releases. The 3da5 Quest 3S image was verified against
-the public December 3 OTA and its `do_timer_create+0x94` call site is
-byte-identical. The OS builds seen in the field (`53145330026600520` and
-`53145330033300520` for Quest 3, `4183210021300610` and `4183210022500610` for
-Quest 3S) are logged but not required. Any other kernel is refused with
-`KERNEL_MISMATCH` before tracefs, so it never runs against an uncalibrated
-image.
+The gate is the kernel release, not the OS incremental. Quest 3 and Quest 3S
+both accept `5.10.252-g6deb404545b9` and `5.10.252-g5f77d6a0d7d3`; each profile
+was read from the running device's own vmlinux, and the three image addresses
+(`do_timer_create`, `selinux_state`, `sysctl_perf_event_paranoid`) are identical
+within a device, so one payload per device covers both rootable releases.
+
+`5.10.252-g3da587732ff5` (December 3 and newer builds) is **not supported**.
+Its `begin_new_exec()` calls `posix_cpu_timers_exit()`, `exit_itimers()` and
+`flush_itimer_signals()` immediately after `de_thread()` and before
+`exec_mmap()`; the 6deb/5f77 kernels call them only after a successful
+`exec_mmap()`. That ordering is Meta's fix for CVE-2026-98260: a failed exec can
+no longer leave a freed `k_itimer` queued, so the rb_erase primitive never
+runs. The December 7 Quest 3 OTA (`53145330037100520`) uses the same g3da kernel
+and the same fixed ordering. Both devices block g3da by kernel and by the first
+g3da build numbers: Quest 3 `53145330034700520` and newer, Quest 3S
+`4183210022500610` and newer. Any other kernel is refused with `KERNEL_MISMATCH`
+before tracefs, so it never runs against an uncalibrated image.
 
 #### Stability after root
 
@@ -118,6 +122,20 @@ arms it, so an app upgrade does not wait for the next exploit run. Separately,
 the app refuses to start the exploit while a
 `timer` process from an earlier attempt is still parked: that process holds a
 failed-plant zombie whose stale timer must not be re-erased in the same boot.
+
+#### Magisk manager and reboot
+
+After root is live, HorizonX checks for `com.singularity.magisk` and installs
+the bundled `singularity-Magisk.apk` if it is missing, so the manager is
+available on the fallback-daemon and already-rooted paths that do not run
+`session.sh`. The install tries the shell installer, then Magisk `su`, then the
+uid-0 daemon. If the manager is already installed but hidden from the Quest
+library, HorizonX attempts to unhide it with the live root backend before
+opening it; if that fails it skips the automatic open.
+
+Soft reboot was removed in 1.0.0.3. Root → Power & Magisk offers only a full
+headset reboot; the internal wait used when `session.sh` restarts zygote to
+recover system_server is still there, but it is not a user action.
 
 #### Root tools that hard-code `/data/local/tmp/su`
 
@@ -273,13 +291,34 @@ run caught and fixed a real hang at the app-UID `su` check: HorizonX's UID is
 now allowed before that check and every prompt-capable `su` call has a kill
 timeout.
 
+The December 3 `5.10.252-g3da587732ff5` images were extracted and
+symbol-verified for both devices: Quest 3 build `53145330034700520` and Quest 3S
+build `4183210022500610`. Their `begin_new_exec()` moves the POSIX CPU timer
+cleanup before `exec_mmap()` (the 6deb/5f77 kernels run it only after a
+successful `exec_mmap()`), which is Meta's fix for the missing-cleanup primitive.
+The images are therefore treated as patched on both devices. The December 7
+Quest 3 OTA (`53145330037100520`) uses the same g3da kernel and the same fixed
+`begin_new_exec()`, so it is patched as well.
+
+On 2026-12-09 the rebuilt Quest 3 payload was run end-to-end on the attached
+Quest 3 (`eureka`, build `53145330033300520`, kernel
+`5.10.252-g5f77d6a0d7d3`): the first plant read `real=0 eff=2000`, the retry
+read `real=0 eff=0`, and the root shell ran. The same run pushed the Quest 3S
+payload first and the device gate refused it with `TARGET_MISMATCH`, so the two
+binaries remain device-exclusive. The app's manager install command
+(`pm install -r -g`) also returned `Success` on this headset.
+
 ## What still needs a device
 
 These are **not verified**:
 
-- a Quest 3S end-to-end run on the December 3 build `4183210022500610`
-  (kernel `5.10.252-g3da587732ff5`). Its vmlinux was symbol-verified against
-  the existing panther addresses, but no 3da5 headset was attached here;
+- any root path for a December 3 or newer g3da headset. Static analysis of the
+  Quest 3 and Quest 3S g3da vmlinux, plus the failing December 3 Quest 3 run,
+  shows the timer-cleanup fix is present; no supported payload targets it;
+- the new post-plant Uid retry loop on a Quest 3S. The older 3S run that failed
+  after `[+] cred write landed, waking child` came from a build before the
+  first-match cred leak and `cred_delta = 4` were final; the retry path is
+  compile- and unit-checked but has not yet run on 3S hardware;
 - real cpufreq reads and a governor change plus restore;
 - the Frida push, digest re-check, start/stop and log tail; the new
   capability-aware root launcher and status reporting are build- and

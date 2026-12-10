@@ -83,7 +83,9 @@ object KernelCompatibility {
             )
         }
 
-        if (RootSession.isPatchedBuild(cleanDevice, cleanBuild)) {
+        if (RootSession.isPatchedBuild(cleanDevice, cleanBuild) ||
+            RootSession.isPatchedKernel(cleanKernel)
+        ) {
             return CompatibilityReport(
                 status = CompatibilityStatus.PATCHED_BUILD,
                 device = cleanDevice,
@@ -91,7 +93,8 @@ object KernelCompatibility {
                 kernel = cleanKernel,
                 osBuild = cleanBuild,
                 headline = "Patched firmware detected",
-                summary = "This $display is running OS build $cleanBuild, which includes Meta's security fix. " +
+                summary = "This $display is running patched firmware (build " +
+                    "${cleanBuild.ifBlank { "?" }}, kernel ${cleanKernel.ifBlank { "?" }}). " +
                     "Lantern refuses to run on patched builds so your headset stays safe.",
                 guidance = listOf(
                     "Factory resetting will not downgrade HorizonOS firmware once updated.",
