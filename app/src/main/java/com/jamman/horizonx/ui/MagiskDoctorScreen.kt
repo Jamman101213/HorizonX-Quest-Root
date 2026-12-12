@@ -44,6 +44,7 @@ import com.jamman.horizonx.adb.AdbState
 import com.jamman.horizonx.root.CheckState
 import com.jamman.horizonx.root.MagiskHealthReport
 import com.jamman.horizonx.root.MagiskModule
+import com.jamman.horizonx.root.ZygiskRuntime
 import kotlinx.coroutines.launch
 
 @Composable
@@ -75,7 +76,7 @@ fun MagiskDoctorScreen(
         BeerCard {
             CardHeader(
                 title = "Magisk Doctor",
-                subtitle = "Live 10-point Root & Magisk health check with 1-tap repair.",
+                subtitle = "Live Root & Magisk health check with 1-tap repair.",
                 icon = Icons.Rounded.HealthAndSafety,
                 trailing = {
                     if (loading || repairing) {
@@ -102,8 +103,20 @@ fun MagiskDoctorScreen(
                         },
                     )
                     StatusPill(
-                        text = if (current.zygiskEnabled) "ZYGISK ON" else "ZYGISK OFF",
-                        color = if (current.zygiskEnabled) BeerBlue else MaterialTheme.colorScheme.outline,
+                        text = when (current.zygiskRuntime) {
+                            ZygiskRuntime.ACTIVE -> "ZYGISK ACTIVE"
+                            ZygiskRuntime.RESTART_REQUIRED,
+                            ZygiskRuntime.ARMING_NEEDED -> "ZYGISK PENDING"
+                            ZygiskRuntime.LOADER_MISSING -> "ZYGISK ERROR"
+                            ZygiskRuntime.DISABLED -> "ZYGISK OFF"
+                        },
+                        color = when (current.zygiskRuntime) {
+                            ZygiskRuntime.ACTIVE -> BeerGreen
+                            ZygiskRuntime.RESTART_REQUIRED,
+                            ZygiskRuntime.ARMING_NEEDED -> BeerAmber
+                            ZygiskRuntime.LOADER_MISSING -> BeerRed
+                            ZygiskRuntime.DISABLED -> MaterialTheme.colorScheme.outline
+                        },
                     )
                 }
             }
@@ -174,7 +187,8 @@ fun MagiskDoctorScreen(
                 )
                 SettingRow(
                     title = "Enable Zygisk",
-                    description = "Persists settings.zygisk in magisk.db. Takes effect on the next root session.",
+                    description = "Persists settings.zygisk in magisk.db. Changing it requires " +
+                        "a reboot and another root run.",
                 ) {
                     Switch(
                         checked = current.zygiskEnabled,
@@ -187,8 +201,8 @@ fun MagiskDoctorScreen(
                                 res.onSuccess {
                                     refreshTick++
                                     snackbarHostState.showSnackbar(
-                                        if (want) "Zygisk enabled (applies next root session)"
-                                        else "Zygisk disabled (applies next root session)"
+                                        if (want) "Zygisk enabled — reboot, then run root again to load it"
+                                        else "Zygisk disabled — reboot, then run root again to stop it"
                                     )
                                 }.onFailure { err ->
                                     snackbarHostState.showSnackbar(err.message ?: "Could not update Zygisk")

@@ -138,6 +138,39 @@ class PayloadLayoutTest {
     }
 
     @Test
+    fun payloadReportsZygiskRuntimeAndSessionCarriesIt() {
+        val magisk = File(assetsDir(), "singularity_magisk.sh").readText()
+        assertTrue(
+            "singularity_magisk.sh must probe the live zygote instead of trusting the DB",
+            magisk.contains("zygisk_state() {"),
+        )
+        assertTrue(
+            "singularity_magisk.sh must report an armed loader for the app-side reload",
+            magisk.contains("sl_magisk_zygisk=armed"),
+        )
+        assertTrue(
+            "singularity_magisk.sh must report an already-active loader",
+            magisk.contains("sl_magisk_zygisk=active"),
+        )
+        assertTrue(
+            "singularity_magisk.sh must keep the explicit --zygote-restart arming step",
+            magisk.contains("--zygote-restart"),
+        )
+
+        val session = File(assetsDir(), "session.sh").readText()
+        assertTrue(
+            "session.sh must forward the payload's Zygisk state to rootbeer_result",
+            session.contains("grep -h '^sl_magisk_zygisk='"),
+        )
+        assertTrue(
+            "session.sh must write the forwarded Zygisk line",
+            session.contains(
+                "[ -n \"${'$'}ZYG_RESULT\" ] && echo \"${'$'}ZYG_RESULT\""
+            ),
+        )
+    }
+
+    @Test
     fun sessionResetsStaleMagiskManagerProcess() {
         val session = File(assetsDir(), "session.sh").readText()
         assertTrue(

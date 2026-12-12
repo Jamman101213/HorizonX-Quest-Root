@@ -4,6 +4,40 @@
 > patched and are now blocked. The v1.0.0.1/v1.0.0.2 entries below describe the
 > earlier, incorrect allowlist.
 
+## v1.0.0.4 — activate Zygisk after runtime root (versionCode 5)
+
+- **Zygisk now actually loads in the running framework.** 1.0.0.3 removed the
+  user-facing soft-reboot toggle and the app-side zygote restart that used to
+  load the armed native bridge, but `singularity_magisk.sh` still set
+  `ro.dalvik.vm.native.bridge=libzygisk.so` and assumed a restart would follow.
+  No restart happened, so the already-running zygote never mapped
+  `libzygisk.so`. The payload now probes the live state after `--boot-complete`
+  and `--zygote-restart` and reports `active`, `armed`, `idle`, `disabled` or
+  `unavailable`; `session.sh` forwards that line into `rootbeer_result`.
+- **One automatic zygote reload, only when needed.** After root, the `/system/bin`
+  mirror and the supervisor are verified, the app reads that marker and checks
+  the live zygote maps. Only a marker from the payload that ran in the current
+  session is trusted, so the already-rooted path cannot reuse an earlier boot's
+  result. If the loader is armed but not yet mapped, it queues a
+  detached `setprop ctl.restart zygote` through `su`/`rb_su`; the app and the
+  Android framework reload once, and the user reopens HorizonX when the headset
+  returns. If a zygote already maps `libzygisk.so`, nothing is restarted.
+  `magiskd`, the su mirror and `guard.sh` live outside zygote and survive.
+  This is a Zygisk activation step, not a user-facing soft-reboot action: the
+  Settings toggle and Root → Power action removed in 1.0.0.3 stay removed.
+- **Magisk Doctor reports runtime Zygisk, not just the DB flag.** A new
+  `Zygisk runtime` row checks `settings.zygisk`, the native-bridge property and
+  the running `zygote64`/`zygote` maps. The pill now distinguishes
+  `ZYGISK ACTIVE`, `ZYGISK PENDING` (armed, needs the one-time reload),
+  `ZYGISK OFF` and `ZYGISK ERROR` (loader missing). The toggle copy explains
+  that changing the DB setting requires a reboot and another root run, because
+  the already-rooted path skips the Magisk payload.
+- **Unchanged:** the g3da patched-build gate, the device-exclusive Lantern-3 /
+  Lantern-3s payloads, wireless ADB pairing, the root-disabled-unless-ADB rule,
+  the bundled `com.singularity.magisk` manager and the release signing key.
+- Prepared as versionCode 5 with the same package and signing key as 1.0.0.3,
+  so existing installs update in place.
+
 ## v1.0.0.3 — root-flow cleanup and g3da patched-build gate (versionCode 4)
 
 - **December 3 and newer g3da builds are blocked, not rooted.** The December 3

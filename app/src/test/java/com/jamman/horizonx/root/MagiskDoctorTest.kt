@@ -25,6 +25,59 @@ class MagiskDoctorTest {
     }
 
     @Test
+    fun zygiskRuntimeDistinguishesActiveArmedAndBroken() {
+        // The DB toggle is on but the running zygote already maps the loader.
+        assertEquals(
+            ZygiskRuntime.ACTIVE,
+            MagiskDoctor.zygiskRuntimeState(
+                enabled = true,
+                active = true,
+                bridge = "libzygisk.so",
+                libPresent = true,
+            ),
+        )
+        // Armed for the next zygote, not loaded in the current one.
+        assertEquals(
+            ZygiskRuntime.RESTART_REQUIRED,
+            MagiskDoctor.zygiskRuntimeState(
+                enabled = true,
+                active = false,
+                bridge = "libzygisk.so",
+                libPresent = true,
+            ),
+        )
+        // The loader is injected, but the native bridge property is missing.
+        assertEquals(
+            ZygiskRuntime.ARMING_NEEDED,
+            MagiskDoctor.zygiskRuntimeState(
+                enabled = true,
+                active = false,
+                bridge = "0",
+                libPresent = true,
+            ),
+        )
+        // Enabled without the injected loader cannot be fixed by a restart.
+        assertEquals(
+            ZygiskRuntime.LOADER_MISSING,
+            MagiskDoctor.zygiskRuntimeState(
+                enabled = true,
+                active = false,
+                bridge = "libzygisk.so",
+                libPresent = false,
+            ),
+        )
+        assertEquals(
+            ZygiskRuntime.DISABLED,
+            MagiskDoctor.zygiskRuntimeState(
+                enabled = false,
+                active = true,
+                bridge = "libzygisk.so",
+                libPresent = true,
+            ),
+        )
+    }
+
+    @Test
     fun parseModulesExtractsPropAndFlags() {
         val raw = """
             __MOD_BEGIN__

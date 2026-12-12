@@ -87,7 +87,7 @@ enum class ToolsSection(
     val subtitle: String,
     val icon: ImageVector,
 ) {
-    MAGISK_DOCTOR("Magisk Doctor", "10-point root & Magisk health audit, 1-tap repair, Zygisk", Icons.Rounded.HealthAndSafety),
+    MAGISK_DOCTOR("Magisk Doctor", "Live root & Magisk health audit, 1-tap repair, Zygisk", Icons.Rounded.HealthAndSafety),
     MAGISK_MODULES("Magisk Modules", "Enable, disable, or mark modules for removal", Icons.Rounded.Extension),
     ROOT_SHELL("Root shell", "Run root or ADB shell commands with 1-tap presets", Icons.Rounded.Terminal),
     POWER("Power & Magisk controls", "Restart Magisk, reboot, and inspect guard.sh", Icons.Rounded.PowerSettingsNew),

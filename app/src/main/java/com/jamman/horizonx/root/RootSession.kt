@@ -541,7 +541,10 @@ class RootSession(
             _state.update { it.copy(progress = "Verifying root and su…") }
             val probe = probeRoot()
             val result = runCatching {
-                adb.shell("cat /data/local/tmp/rootbeer_result 2>/dev/null").output.trim()
+                adb.shell(
+                    "cat /data/local/tmp/rootbeer_result 2>/dev/null; " +
+                        "cat /data/local/tmp/rootbeer_payload_result 2>/dev/null"
+                ).output.trim()
             }.getOrDefault("")
             val verified = runCatching {
                 adb.shell(
@@ -601,6 +604,7 @@ class RootSession(
             val magiskPkg = ensureMagiskManagerInstalled()
 
             var frameworkRestarted = false
+            var zygiskReloadPending = false
             if (probe.viaDaemon) {
                 log(
                     "WARN",
@@ -628,20 +632,51 @@ class RootSession(
 
                 val liveSettings = settings.state.value
                 val sessionRestartedZygote = result.contains("zygote_restarted=1")
+                val payloadArmed = zygiskReloadArmed(
+                    alreadyRooted = alreadyRooted,
+                    result = result,
+                    sessionRestartedZygote = sessionRestartedZygote,
+                )
+                // The marker is only trusted when the payload ran this session.
+                // The already-rooted path skips session.sh, so rootbeer_result
+                // can still describe an earlier boot; the live map probe is a
+                // second guard against reloading an already-injected zygote.
+                val zygiskAlreadyActive = payloadArmed && zygiskActiveInRunningZygote(probe)
+                zygiskReloadPending = payloadArmed && !zygiskAlreadyActive
+                if (zygiskAlreadyActive) {
+                    log("OK", "Zygisk is already active in the running zygote; no reload needed")
+                }
+                if (zygiskReloadPending) {
+                    log(
+                        "INFO",
+                        "Zygisk is enabled and the native bridge is armed, but the running " +
+                            "zygote predates it"
+                    )
+                    log(
+                        "INFO",
+                        "Root survives the one-time zygote reload: magiskd, the /system/bin " +
+                            "mirror and the supervisor live outside zygote"
+                    )
+                }
                 if (liveSettings.openMagisk && magiskPkg != null) {
+                    // A Zygisk reload kills every app process, so stage the
+                    // launcher for after the framework returns instead of
+                    // opening Magisk now.
                     runCatching {
-                        stageMagiskLauncher(magiskPkg, 1)
+                        stageMagiskLauncher(magiskPkg, if (zygiskReloadPending) 12 else 1)
                     }.onFailure { err ->
                         log("WARN", "Could not stage Magisk launcher: ${err.message ?: err.javaClass.simpleName}")
                     }
-                    log("EXEC", "Opening Magisk")
-                    runCatching {
-                        adb.shell(
-                            "timeout -k 2 10 su -c 'setsid /data/local/tmp/rootbeer_open_magisk.sh " +
-                                ">/data/local/tmp/rootbeer_open_magisk.log 2>&1 < /dev/null &'"
-                        )
-                    }.onFailure { err ->
-                        log("WARN", "Could not open Magisk automatically: ${err.message ?: err.javaClass.simpleName}")
+                    if (!zygiskReloadPending) {
+                        log("EXEC", "Opening Magisk")
+                        runCatching {
+                            adb.shell(
+                                "timeout -k 2 10 su -c 'setsid /data/local/tmp/rootbeer_open_magisk.sh " +
+                                    ">/data/local/tmp/rootbeer_open_magisk.log 2>&1 < /dev/null &'"
+                            )
+                        }.onFailure { err ->
+                            log("WARN", "Could not open Magisk automatically: ${err.message ?: err.javaClass.simpleName}")
+                        }
                     }
                 }
                 if (sessionRestartedZygote) {
@@ -705,6 +740,10 @@ class RootSession(
                 if (frameworkRestarted) "Verified after framework restart" else "SELinux ${finalProbe.mode}",
                 ok = true,
             )
+
+            if (zygiskReloadPending) {
+                requestZygiskReload(finalProbe)
+            }
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {
@@ -891,9 +930,12 @@ class RootSession(
                 "mkdir -p /data/local/tmp/rb 2>/dev/null; " +
                 "chmod 0777 /data/local/tmp/rb 2>/dev/null; " +
                 "rm -f /data/local/tmp/session.log /data/local/tmp/rootbeer_exploit.log " +
-                "/data/local/tmp/rootbeer_result /debug_ramdisk/rootbeer_session.log; " +
+                "/data/local/tmp/rootbeer_result /data/local/tmp/rootbeer_payload_result " +
+                "/debug_ramdisk/rootbeer_session.log; " +
                 ": > /data/local/tmp/session.log; chmod 0666 /data/local/tmp/session.log; " +
                 ": > /data/local/tmp/rootbeer_result; chmod 0666 /data/local/tmp/rootbeer_result; " +
+                ": > /data/local/tmp/rootbeer_payload_result; " +
+                "chmod 0666 /data/local/tmp/rootbeer_payload_result; " +
                 ": > /data/local/tmp/rootbeer_daemon.log; chmod 0666 /data/local/tmp/rootbeer_daemon.log"
         )
         // The fallback log lives on a tmpfs the shell user cannot truncate. Read
@@ -1326,6 +1368,74 @@ class RootSession(
         return null
     }
 
+    /**
+     * The payload arms ro.dalvik.vm.native.bridge after the framework is
+     * already running, so the current zygote was exec'd with the bridge off.
+     * Reload zygote exactly once, detached and after a short delay, so the
+     * success log is visible before every app process is replaced. This is a
+     * Zygisk activation step, not a user-facing soft-reboot action: magiskd,
+     * the /system/bin/su mirror and guard.sh all live outside zygote and
+     * survive the reload.
+     */
+    private suspend fun requestZygiskReload(probe: RootProbe) {
+        val rootPrefix = rootPrefixFor(probe) ?: run {
+            log("WARN", "No root backend answered; cannot reload zygote for Zygisk")
+            return
+        }
+        log("EXEC", "Reloading the headset interface once to load libzygisk.so…")
+        _state.update { it.copy(detail = it.detail + ZYGISK_ACTIVATING_NOTE) }
+        val queued = runCatching {
+            adb.shell(zygoteReloadCommand(rootPrefix), timeoutMs = 15_000)
+                .output.contains(ZYGOTE_RELOAD_MARKER)
+        }.getOrElse { err ->
+            log("WARN", "Zygote reload request failed: ${err.message ?: err.javaClass.simpleName}")
+            false
+        }
+        if (queued) {
+            log("OK", "Zygote reload queued; the headset interface returns in about a minute")
+            activity?.record(
+                "ROOT",
+                "Zygisk activation",
+                "Reloading the headset interface to load the armed native bridge",
+                ok = true,
+            )
+            // Keep the session alive long enough for the status line to render;
+            // the detached shell performs the actual reload after 8 seconds.
+            delay(ZYGISK_RELOAD_GRACE_MS)
+        } else {
+            log(
+                "WARN",
+                "Could not queue the Zygisk reload. Root is still active; reboot, then " +
+                    "run root again to activate Zygisk."
+            )
+            _state.update {
+                it.copy(
+                    progress = "Root active",
+                    detail = it.detail.removeSuffix(ZYGISK_ACTIVATING_NOTE) +
+                        " · Zygisk reload failed; reboot and run root again",
+                )
+            }
+        }
+    }
+
+    /** Whether a running zygote already maps the injected loader. */
+    private suspend fun zygiskActiveInRunningZygote(probe: RootProbe): Boolean {
+        val rootPrefix = rootPrefixFor(probe) ?: return false
+        val raw = runCatching {
+            adb.shell(zygiskActiveCommand(rootPrefix), timeoutMs = 10_000).output
+        }.getOrElse { err ->
+            log("WARN", "Zygisk runtime probe failed: ${err.message ?: err.javaClass.simpleName}")
+            ""
+        }
+        return raw.contains(ZYGISK_ACTIVE_MARKER)
+    }
+
+    private fun rootPrefixFor(probe: RootProbe): String? = when {
+        probe.suUid == "0" -> "/system/bin/su -c"
+        probe.daemonUid == "0" -> "/data/local/tmp/rb_su -c"
+        else -> null
+    }
+
     private suspend fun stageMagiskLauncher(pkg: String?, delaySeconds: Int) {
         if (pkg == null) {
             log("WARN", "No Magisk package found — skipping the post-root launcher")
@@ -1445,6 +1555,11 @@ class RootSession(
         private const val FLOW_TIMEOUT_MS = 15 * 60_000L
         private const val AFTER_REBOOT_POLLS = 48
         private const val AFTER_REBOOT_DELAY_MS = 4_000L
+        private const val ZYGISK_RELOAD_GRACE_MS = 6_000L
+        private const val ZYGOTE_RELOAD_MARKER = "__HORIZONX_ZYGOTE_RELOAD__"
+        private const val ZYGISK_ACTIVE_MARKER = "__HORIZONX_ZYGISK_ACTIVE__"
+        private const val ZYGISK_ACTIVATING_NOTE =
+            " · Zygisk activating — the headset interface reloads once"
         // The window is a hard ceiling, not a deadline: a payload that keeps
         // printing is allowed to finish. Silence is handled by EXPLOIT_IDLE_MS.
         private const val EXPLOIT_WINDOW_MS = 9 * 60_000L
@@ -1529,6 +1644,42 @@ class RootSession(
                 else -> false
             }
         }
+
+        /**
+         * The payload writes sl_magisk_zygisk=armed only when the native bridge
+         * property is set for the next zygote but the running one predates it.
+         * Only a payload that ran in this session is trusted: the already-rooted
+         * path skips session.sh and may still have a marker from an earlier run.
+         * The app then performs the one-time reload that activates Zygisk.
+         */
+        internal fun zygiskReloadArmed(
+            alreadyRooted: Boolean,
+            result: String,
+            sessionRestartedZygote: Boolean,
+        ): Boolean =
+            !alreadyRooted && !sessionRestartedZygote && zygiskArmed(result)
+
+        internal fun zygiskArmed(result: String): Boolean =
+            result.lineSequence().any {
+                it.trim().startsWith("sl_magisk_zygisk=armed")
+            }
+
+        internal fun zygoteReloadCommand(rootPrefix: String): String =
+            "$rootPrefix 'setsid sh -c \"sleep 8; setprop ctl.restart zygote; " +
+                "echo rc=\\${'$'}? > /data/local/tmp/rootbeer_zygote_reload.log\" " +
+                ">/dev/null 2>&1 </dev/null & echo $ZYGOTE_RELOAD_MARKER' 2>&1"
+
+        /**
+         * Prints a marker only when a live zygote maps the injected loader.
+         * Quotes are deliberately avoided so the script survives the single
+         * quoted su -c argument.
+         */
+        internal fun zygiskActiveCommand(rootPrefix: String): String =
+            "$rootPrefix 'for z in zygote64 zygote; do " +
+                "for p in \$(pidof \"\$z\" 2>/dev/null); do " +
+                "if grep -q libzygisk \"/proc/\$p/maps\" 2>/dev/null; then " +
+                "echo $ZYGISK_ACTIVE_MARKER; exit 0; fi; " +
+                "done; done; echo __HORIZONX_ZYGISK_INACTIVE__' 2>&1"
 
         private val PRE_PLANT_FAILURES = listOf(
             "event id discovery failed",

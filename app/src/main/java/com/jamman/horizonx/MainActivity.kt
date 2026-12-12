@@ -529,7 +529,7 @@ class MainActivity : ComponentActivity() {
                         var query by remember { mutableStateOf("") }
                         val items = remember {
                             listOf(
-                                Triple("Magisk Doctor", "10-point health audit, 1-tap repair & Zygisk", Icons.Rounded.HealthAndSafety) to {
+                                Triple("Magisk Doctor", "Live root & Magisk health audit, 1-tap repair & Zygisk", Icons.Rounded.HealthAndSafety) to {
                                     dest = Dest.TOOLS; sub = null; toolsFocus = ToolsSection.MAGISK_DOCTOR
                                 },
                                 Triple("Magisk Modules", "Enable, disable & manage /data/adb/modules", Icons.Rounded.Extension) to {

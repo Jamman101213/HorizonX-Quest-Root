@@ -1,4 +1,4 @@
-# HorizonX v1.0.0.3
+# HorizonX v1.0.0.4
 
 HorizonX is an Android and Meta Quest toolkit: root management, reversible CPU
 control, authorised Frida debugging, package and mod management, diagnostics
@@ -7,21 +7,21 @@ and developer tooling.
 The app source lives at the repository root. Lantern remains the root payload
 and is still selectable in the root flow.
 
-- Version: `1.0.0.3` (`versionCode` 4)
+- Version: `1.0.0.4` (`versionCode` 5)
 - Package: `com.jamman.horizonx`
 - Repository: `github.com/Jamman101213/HorizonX-Quest-Root`
 - minSdk 30, targetSdk 34, compileSdk 34
 - Kotlin 2.2, Jetpack Compose (Material 3), AGP 9
 
-## Installing 1.0.0.3
+## Installing 1.0.0.4
 
 1.0 was a clean break: it uses the `com.jamman.horizonx` package and a new
 release signing key. Uninstall any older Rootbeer or HorizonX build before
-installing `HorizonX-1.0.0.3.apk`. Android stores wireless-ADB authorisation per
+installing `HorizonX-1.0.0.4.apk`. Android stores wireless-ADB authorisation per
 installation, so approve the new pairing prompt on first launch.
 
-Installs already on 1.0.x can update in place: 1.0.0.3 keeps the same package
-and signing key, with versionCode 4.
+Installs already on 1.0.x can update in place: 1.0.0.4 keeps the same package
+and signing key, with versionCode 5.
 
 ## Design
 
@@ -123,6 +123,32 @@ the app refuses to start the exploit while a
 `timer` process from an earlier attempt is still parked: that process holds a
 failed-plant zombie whose stale timer must not be re-erased in the same boot.
 
+#### Zygisk activation
+
+Zygisk is loaded by a zygote only when the native-bridge property is set at exec
+time. Runtime root starts after the framework is already running, so the payload
+can arm the next zygote but cannot inject the current one. 1.0.0.4 handles that
+end to end:
+
+- After `--boot-complete` the payload re-arms
+  `ro.dalvik.vm.native.bridge` and scans the `zygote64`/`zygote` maps, reporting
+  `active`, `armed` or `idle` instead of assuming a restart will happen.
+- Once root and its `/system/bin` mirror are verified, the app reloads zygote
+  exactly once when the payload reports `armed` and no running zygote maps
+  `libzygisk.so`. The detached restart runs through `su` (or `rb_su`) after an
+  8-second delay so the result is visible first. Root survives: `magiskd`,
+  `/system/bin/su` and `guard.sh` live outside zygote. HorizonX and the VR shell
+  restart with the framework, so reopen HorizonX when the headset returns.
+- A live map probe runs before the reload, and only a marker from the payload
+  that ran in the current session is trusted, so a stale result file from an
+  earlier run cannot restart the framework a second time.
+- Zygisk stays opt-in. If it is off, unavailable, or the loader is missing,
+  nothing is restarted. The Magisk Doctor's `Zygisk runtime` row shows the live
+  state, and its pill reads `ZYGISK ACTIVE`, `ZYGISK PENDING`, `ZYGISK OFF` or
+  `ZYGISK ERROR`.
+- Changing the DB toggle while rooted requires a reboot and another root run,
+  because the already-rooted path skips the Magisk payload.
+
 #### Magisk manager and reboot
 
 After root is live, HorizonX checks for `com.singularity.magisk` and installs
@@ -133,9 +159,10 @@ uid-0 daemon. If the manager is already installed but hidden from the Quest
 library, HorizonX attempts to unhide it with the live root backend before
 opening it; if that fails it skips the automatic open.
 
-Soft reboot was removed in 1.0.0.3. Root → Power & Magisk offers only a full
-headset reboot; the internal wait used when `session.sh` restarts zygote to
-recover system_server is still there, but it is not a user action.
+Soft reboot was removed in 1.0.0.3. The one-time Zygisk reload above is the only
+framework restart HorizonX performs, and it is not offered as a user action:
+Root → Power & Magisk offers only a full headset reboot. The internal wait used
+when `session.sh` restarts zygote to recover system_server is separate.
 
 #### Root tools that hard-code `/data/local/tmp/su`
 

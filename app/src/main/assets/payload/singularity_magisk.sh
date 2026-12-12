@@ -46,6 +46,34 @@ log()  { echo "[sl-magisk] $*"; }
 res()  { echo "$*" >> "$R"; }
 die()  { res "sl_magisk=fail stage=$1 reason=$2"; log "FAIL ($1): $2"; exit 1; }
 
+# Zygisk is loaded by a zygote only when the native-bridge property is set at
+# exec time. Report whether the *running* zygote already has it, whether the
+# property is merely armed for the next one, or neither. The app uses "armed"
+# to decide whether it must reload zygote once after this session. Quietly
+# return a single token so the result file stays line-oriented.
+zygisk_state() {
+  zs_bridge=$(getprop ro.dalvik.vm.native.bridge 2>/dev/null)
+  zs_armed=no
+  case "$zs_bridge" in
+    libzygisk.so*) zs_armed=yes ;;
+  esac
+  zs_active=no
+  for zs_z in zygote64 zygote; do
+    for zs_p in $(pidof "$zs_z" 2>/dev/null); do
+      if grep -q 'libzygisk\.so' "/proc/$zs_p/maps" 2>/dev/null; then
+        zs_active=yes
+      fi
+    done
+  done
+  if [ "$zs_active" = yes ]; then
+    echo "active"
+  elif [ "$zs_armed" = yes ]; then
+    echo "armed"
+  else
+    echo "idle"
+  fi
+}
+
 # magiskd forks asynchronously. A bare `pgrep` immediately after a boot stage
 # races the daemon start and used to turn a healthy install into a failure.
 wait_magiskd() {
@@ -199,7 +227,17 @@ if pgrep -x magiskd >/dev/null 2>&1; then
     "$MAGISKTMP/magisk64" --sqlite \
       "DELETE FROM settings WHERE key='rootbeer_health'" >/dev/null 2>&1
     log "already active and healthy (magiskd, tmpfs, DB, manager); ver=$ver shim=$([ -n "$SHIM" ] && echo yes || echo no)"
+    ZYG_DB=$("$MAGISTMP/magisk64" --sqlite \
+      "SELECT value FROM settings WHERE key='zygisk'" 2>/dev/null \
+      | sed -n 's/^value=//p' | head -n 1)
+    if [ "$ZYG_DB" = 1 ]; then
+      ZYG_STATE=$(zygisk_state)
+    else
+      ZYG_STATE=disabled
+    fi
+    log "zygisk runtime state: $ZYG_STATE (setting=${ZYG_DB:-unset} bridge=$(getprop ro.dalvik.vm.native.bridge 2>/dev/null))"
     res "sl_magisk=already_active ver=$ver"
+    res "sl_magisk_zygisk=$ZYG_STATE"
     exit 0
   fi
 
@@ -597,10 +635,14 @@ sleep 2
 log "boot-complete ..."
 "$MAGISK" --boot-complete 2>/dev/null || log "WARNING: --boot-complete returned nonzero"
 
-# boot_complete() restores the native-bridge property, so re-arm Zygisk now.
-# The app restarts zygote after this session, and that new zygote loads the
-# injected native bridge only if the property is set at restart time.
+# boot_complete() keeps the native-bridge property set on Quest builds (the
+# per-trust partition zygotes spawn lazily), but a zygote that is already
+# running was exec'd before this session set it. Re-arm the property for the
+# next zygote and report whether a one-time reload is still needed. The app
+# performs that reload after root and the mirror are verified; it is not a
+# user-facing soft-reboot option.
 ZYG_LIB=""
+ZYG_STATE=idle
 if [ "$ZYG_WANT" = 1 ]; then
   if [ -e /system/lib64/libzygisk.so ]; then
     ZYG_LIB=/system/lib64/libzygisk.so
@@ -610,9 +652,23 @@ if [ "$ZYG_WANT" = 1 ]; then
 fi
 if [ -n "$ZYG_LIB" ]; then
   "$MAGISK" --zygote-restart >/dev/null 2>&1 \
-    && log "zygisk armed for the zygote restart ($ZYG_LIB)" \
+    && log "zygisk property armed for the next zygote ($ZYG_LIB)" \
     || log "WARNING: --zygote-restart failed"
-  res "sl_magisk_zygisk=armed lib=$ZYG_LIB"
+  ZYG_STATE=$(zygisk_state)
+  case "$ZYG_STATE" in
+    active)
+      log "zygisk already active in the running zygote"
+      res "sl_magisk_zygisk=active lib=$ZYG_LIB"
+      ;;
+    armed)
+      log "zygisk armed; one zygote reload is needed to load $ZYG_LIB"
+      res "sl_magisk_zygisk=armed lib=$ZYG_LIB"
+      ;;
+    *)
+      log "WARNING: zygisk property not visible after --zygote-restart"
+      res "sl_magisk_zygisk=stale lib=$ZYG_LIB"
+      ;;
+  esac
 elif [ "$ZYG_WANT" = 1 ]; then
   "$MAGISK" --sqlite "INSERT OR REPLACE INTO settings(key,value) VALUES('zygisk',0)" >/dev/null 2>&1
   log "WARNING: zygisk loader missing; leaving zygisk disabled"
@@ -641,7 +697,14 @@ fi
 mods=$(ls -1 "$SECURE_DIR/modules" 2>/dev/null | wc -l 2>/dev/null || echo 0)
 mgr=$(pm path "$PKG" >/dev/null 2>&1 && echo installed || echo MISSING)
 log "done. daemon=$daemon_state ver=$ver modules=$mods manager=$mgr"
-[ "$RESTART_ZYGOTE" = 1 ] || log "NOTE: Zygisk not active for already-running procs (SL_RESTART_ZYGOTE=0)"
+case "$ZYG_STATE" in
+  armed)
+    log "NOTE: Zygisk is armed; the app reloads zygote once after this session to load it"
+    ;;
+  active)
+    log "NOTE: Zygisk is already active in the running zygote"
+    ;;
+esac
 res "sl_magisk=ok ver=$ver modules=$mods manager=$mgr daemon=$daemon_state"
 rm -rf "$WORK"
 

@@ -554,6 +554,12 @@ elif [ "$DAEMON_STARTED" = yes ] || [ "$FALLBACK" = magisk ]; then
 fi
 
 RESULT=/data/local/tmp/rootbeer_result
+# Carry the payload's Zygisk runtime state forward so the app can perform the
+# one-time zygote reload when the native bridge is armed but not yet loaded.
+ZYG_RESULT=""
+if [ "$MAGISK_ATTEMPT" = yes ] && [ -n "${IONSTACK_PAYLOAD_RESULT:-}" ]; then
+  ZYG_RESULT=$(grep -h '^sl_magisk_zygisk=' "$IONSTACK_PAYLOAD_RESULT" 2>/dev/null | tail -n 1)
+fi
 mgr=$(pm list packages 2>/dev/null | sed -n 's/^package://p' | grep -i magisk | head -n 1)
 [ -n "$mgr" ] || mgr=missing
 {
@@ -570,6 +576,7 @@ mgr=$(pm list packages 2>/dev/null | sed -n 's/^package://p' | grep -i magisk | 
   echo "daemon_guard=$DAEMON_GUARD"
   echo "magisk_attempt=$MAGISK_ATTEMPT"
   echo "manager=$mgr"
+  [ -n "$ZYG_RESULT" ] && echo "$ZYG_RESULT"
 } > "$RESULT" 2>/dev/null
 chmod 666 "$RESULT" 2>/dev/null
 echo "result written: $RESULT"

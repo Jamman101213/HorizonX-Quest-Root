@@ -10,6 +10,9 @@ import kotlinx.coroutines.withContext
 
 enum class CheckState { OK, WARN, FAIL }
 
+/** Current Zygisk runtime, not just the magisk.db toggle. */
+enum class ZygiskRuntime { DISABLED, ACTIVE, RESTART_REQUIRED, ARMING_NEEDED, LOADER_MISSING }
+
 data class HealthCheck(
     val id: String,
     val title: String,
@@ -21,6 +24,7 @@ data class HealthCheck(
 data class MagiskHealthReport(
     val checks: List<HealthCheck>,
     val zygiskEnabled: Boolean,
+    val zygiskRuntime: ZygiskRuntime = ZygiskRuntime.DISABLED,
     val magiskPackage: String?,
     val checkedAt: Long = System.currentTimeMillis(),
 ) {
@@ -46,7 +50,7 @@ data class RepairResult(
 )
 
 /**
- * Live 10-point diagnostic, 1-tap repair engine, Zygisk control, and module
+ * Live diagnostic, 1-tap repair engine, Zygisk control, and module
  * manager for Rootbeer's runtime-only Root + Singularity Magisk stack.
  *
  * Every repair operates through the uid-0 daemon (`rb_su`) or Magisk `su` over
@@ -144,6 +148,30 @@ class MagiskDoctor(
                 fi
                 echo "DB_WRITABLE=${'$'}DB_WRITABLE"
 
+                BRIDGE=${'$'}(getprop ro.dalvik.vm.native.bridge 2>/dev/null | tr -d "\r")
+                echo "NATIVE_BRIDGE=${'$'}BRIDGE"
+                ZYG_ACTIVE=no
+                ZYG_PID=""
+                case "${'$'}BRIDGE" in
+                  libzygisk.so*)
+                    for z in zygote64 zygote; do
+                      for zp in ${'$'}(pidof "${'$'}z" 2>/dev/null); do
+                        if grep -q "libzygisk\.so" "/proc/${'$'}zp/maps" 2>/dev/null; then
+                          ZYG_ACTIVE=yes
+                          ZYG_PID=${'$'}zp
+                        fi
+                      done
+                    done
+                    ;;
+                esac
+                echo "ZYG_ACTIVE=${'$'}ZYG_ACTIVE"
+                echo "ZYG_PID=${'$'}ZYG_PID"
+                if [ -e /system/lib64/libzygisk.so ] || [ -e /system/lib/libzygisk.so ]; then
+                  echo "ZYGISK_LIB=yes"
+                else
+                  echo "ZYGISK_LIB=no"
+                fi
+
                 APPUID=${'$'}(pm list packages -U com.jamman.horizonx 2>/dev/null | sed -n "s/.*uid:\([0-9]*\).*/\1/p" | head -n 1)
                 APP_SU=""
                 if [ -n "${'$'}APPUID" ] && [ -x /data/local/tmp/asuid ] && [ -e /system/bin/su ]; then
@@ -191,6 +219,16 @@ class MagiskDoctor(
         val guardAlive = map["GUARD_ALIVE"] == "yes"
         val guardPid = map["GUARD_PID"].orEmpty()
         val zygiskEnabled = map["ZYGISK"] == "1"
+        val nativeBridge = map["NATIVE_BRIDGE"].orEmpty()
+        val zygiskActive = map["ZYG_ACTIVE"] == "yes"
+        val zygiskPid = map["ZYG_PID"].orEmpty()
+        val zygiskLib = map["ZYGISK_LIB"] == "yes"
+        val zygiskRuntime = zygiskRuntimeState(
+            enabled = zygiskEnabled,
+            active = zygiskActive,
+            bridge = nativeBridge,
+            libPresent = zygiskLib,
+        )
 
         val mirrorMatches = mirrorId.isNotBlank() && daemonId.isNotBlank() && mirrorId == daemonId
 
@@ -289,6 +327,39 @@ class MagiskDoctor(
                 state = if (dbWritable) CheckState.OK else CheckState.FAIL,
             ),
             HealthCheck(
+                id = "zygisk",
+                title = "Zygisk runtime",
+                value = when (zygiskRuntime) {
+                    ZygiskRuntime.DISABLED -> "disabled"
+                    ZygiskRuntime.ACTIVE ->
+                        "active" + if (zygiskPid.isNotBlank()) " (PID $zygiskPid)" else ""
+                    ZygiskRuntime.RESTART_REQUIRED -> "restart needed"
+                    ZygiskRuntime.ARMING_NEEDED -> "arming needed"
+                    ZygiskRuntime.LOADER_MISSING -> "loader missing"
+                },
+                detail = when (zygiskRuntime) {
+                    ZygiskRuntime.DISABLED ->
+                        "Enable Zygisk here, then reboot and run root again; HorizonX " +
+                            "reloads the interface once to load it."
+                    ZygiskRuntime.ACTIVE ->
+                        "libzygisk.so is mapped in a running zygote; app processes are injected."
+                    ZygiskRuntime.RESTART_REQUIRED ->
+                        "The native bridge is armed, but the running zygote predates it. " +
+                            "Reboot to load it; if it stays pending, run root again from a fresh boot."
+                    ZygiskRuntime.ARMING_NEEDED ->
+                        "The loader is injected but the native bridge is not armed. " +
+                            "Reboot, then run root again to apply it."
+                    ZygiskRuntime.LOADER_MISSING ->
+                        "Zygisk is enabled but libzygisk.so is not injected. Run root " +
+                            "again to repair the Magisk overlay."
+                },
+                state = when (zygiskRuntime) {
+                    ZygiskRuntime.DISABLED, ZygiskRuntime.ACTIVE -> CheckState.OK
+                    ZygiskRuntime.RESTART_REQUIRED, ZygiskRuntime.ARMING_NEEDED -> CheckState.WARN
+                    ZygiskRuntime.LOADER_MISSING -> CheckState.FAIL
+                },
+            ),
+            HealthCheck(
                 id = "manager",
                 title = "Magisk Manager app",
                 value = when {
@@ -340,6 +411,7 @@ class MagiskDoctor(
         MagiskHealthReport(
             checks = checks,
             zygiskEnabled = zygiskEnabled,
+            zygiskRuntime = zygiskRuntime,
             magiskPackage = mgrPkg,
         )
     }
@@ -516,7 +588,9 @@ class MagiskDoctor(
             if (confirmed != flag.toString()) {
                 error("Could not update Zygisk setting: ${out.trim().ifBlank { "no response" }}")
             }
-            log?.record("ROOT", "Zygisk ${if (enabled) "enabled" else "disabled"}", "Takes effect on next root run")
+            log?.record("ROOT", "Zygisk ${if (enabled) "enabled" else "disabled"}",
+                if (enabled) "Reboot, then run root again; the interface reloads once to load it"
+                else "Reboot, then run root again; Zygisk stops loading")
             enabled
         }
     }
@@ -597,6 +671,19 @@ class MagiskDoctor(
     companion object {
         private const val TAG = "RootbeerDoctor"
         private val SAFE_ID = Regex("^[A-Za-z0-9._-]+$")
+
+        internal fun zygiskRuntimeState(
+            enabled: Boolean,
+            active: Boolean,
+            bridge: String,
+            libPresent: Boolean,
+        ): ZygiskRuntime = when {
+            !enabled -> ZygiskRuntime.DISABLED
+            active -> ZygiskRuntime.ACTIVE
+            !libPresent -> ZygiskRuntime.LOADER_MISSING
+            bridge.trim().startsWith("libzygisk.so") -> ZygiskRuntime.RESTART_REQUIRED
+            else -> ZygiskRuntime.ARMING_NEEDED
+        }
 
         internal fun parseKeyValues(raw: String): Map<String, String> {
             val map = LinkedHashMap<String, String>()
